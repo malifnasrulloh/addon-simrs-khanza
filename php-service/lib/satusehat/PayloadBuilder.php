@@ -1405,10 +1405,14 @@ class SatuSehatPayloadBuilder
         // Occurrence time
         $occurrenceDateTime = self::sanitizeDateTime($imm['tgl_perawatan'] ?? null, $imm['jam'] ?? null, $imm);
         
-        // Expiration date (only if valid)
+        // Expiration date (only if valid and strictly after occurrence date as required by SatuSehat)
         $expirationDate = null;
         if (!empty($imm['tgl_kadaluarsa']) && $imm['tgl_kadaluarsa'] !== '0000-00-00' && strpos($imm['tgl_kadaluarsa'], '0000') === false) {
-            $expirationDate = self::sanitizeDateTime($imm['tgl_kadaluarsa'], null, [], [], true);
+            $expFormatted = self::sanitizeDateTime($imm['tgl_kadaluarsa'], null, [], [], true);
+            $occDateOnly = !empty($imm['tgl_perawatan']) ? substr($imm['tgl_perawatan'], 0, 10) : '';
+            if ($expFormatted && (!$occDateOnly || $expFormatted > $occDateOnly)) {
+                $expirationDate = $expFormatted;
+            }
         }
 
         // Parse dose number from 'aturan' (e.g. "Dosis 1", "Dosis 2", etc.)
@@ -1485,8 +1489,8 @@ class SatuSehatPayloadBuilder
                     'coding' => [
                         [
                             'system' => 'http://terminology.kemkes.go.id/CodeSystem/immunization-reason',
-                            'code' => 'IM-Program',
-                            'display' => 'Imunisasi Program'
+                            'code' => $imm['reason_code'] ?? 'IM-Program',
+                            'display' => ($imm['reason_code'] ?? '') === 'IM-Khusus' ? 'Imunisasi Program Khusus' : (($imm['reason_code'] ?? '') === 'IM-Pilihan' ? 'Imunisasi Pilihan' : 'Imunisasi Program')
                         ]
                     ]
                 ]

@@ -2541,27 +2541,51 @@ class SatuSehatDatabase
                     rp.stts, rp.status_lanjut, sse.id_encounter, smv.vaksin_code, smv.vaksin_system,
                     smv.kode_brng, smv.vaksin_display, smv.route_code, smv.route_system,
                     smv.route_display, smv.dose_quantity_code, smv.dose_quantity_system,
-                    smv.dose_quantity_unit, dpo.no_batch, dpo.tgl_perawatan, dpo.jam,
-                    dpo.jml, IFNULL(ap.aturan,'') AS aturan, sml.id_lokasi_satusehat, pol.nm_poli, pg.nama, pg.no_ktp AS ktppraktisi,
-                    IFNULL(ssi.id_immunization,'') AS id_immunization, dpo.no_faktur, IFNULL(db.tgl_kadaluarsa,'') AS tgl_kadaluarsa,
-                    'Ralan' AS status_rawat
+                    smv.dose_quantity_unit,
+                    COALESCE(
+                        NULLIF(CASE WHEN vt.posisi_batch = 2 THEN tev.batch2 ELSE tev.batch END, ''),
+                        (SELECT db.no_batch FROM data_batch db WHERE db.kode_brng = smv.kode_brng AND db.sisa > 0 ORDER BY db.tgl_beli DESC LIMIT 1),
+                        (SELECT db2.no_batch FROM data_batch db2 WHERE db2.kode_brng = smv.kode_brng ORDER BY db2.tgl_beli DESC LIMIT 1),
+                        '-'
+                    ) AS no_batch,
+                    r.tgl_perawatan, r.jam_rawat AS jam,
+                    1 AS jml, '1' AS aturan,
+                    IFNULL(sml.id_lokasi_satusehat, '') AS id_lokasi_satusehat,
+                    poliklinik.nm_poli, pegawai.nama, pegawai.no_ktp AS ktppraktisi,
+                    IFNULL(ssi.id_immunization, '') AS id_immunization,
+                    COALESCE(
+                        NULLIF((SELECT db.no_faktur FROM data_batch db WHERE db.kode_brng = smv.kode_brng AND db.sisa > 0 ORDER BY db.tgl_beli DESC LIMIT 1), ''),
+                        '-'
+                    ) AS no_faktur,
+                    COALESCE(
+                        NULLIF(
+                            CASE 
+                                WHEN (CASE WHEN vt.posisi_batch = 2 THEN tev.batch2 ELSE tev.batch END) != '' 
+                                     AND (CASE WHEN vt.posisi_batch = 2 THEN tev.expired2 ELSE tev.expired END) > r.tgl_perawatan
+                                THEN (CASE WHEN vt.posisi_batch = 2 THEN tev.expired2 ELSE tev.expired END)
+                                ELSE NULL 
+                            END, '0000-00-00'
+                        ),
+                        (SELECT db.tgl_kadaluarsa FROM data_batch db WHERE db.kode_brng = smv.kode_brng AND db.sisa > 0 AND db.tgl_kadaluarsa > r.tgl_perawatan ORDER BY db.tgl_beli DESC LIMIT 1),
+                        (SELECT db2.tgl_kadaluarsa FROM data_batch db2 WHERE db2.kode_brng = smv.kode_brng AND db2.tgl_kadaluarsa > r.tgl_perawatan ORDER BY db2.tgl_beli DESC LIMIT 1),
+                        CASE WHEN databarang.expire > r.tgl_perawatan THEN NULLIF(databarang.expire, '0000-00-00') ELSE NULL END,
+                        ''
+                    ) AS tgl_kadaluarsa,
+                    'Ralan' AS status_rawat,
+                    vt.reason_code
                 FROM reg_periksa rp
-                INNER JOIN pasien ON rp.no_rkm_medis = pasien.no_rkm_medis 
-                INNER JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat 
-                INNER JOIN detail_pemberian_obat dpo ON dpo.no_rawat = rp.no_rawat 
-                INNER JOIN satu_sehat_mapping_vaksin smv ON smv.kode_brng = dpo.kode_brng 
-                LEFT JOIN aturan_pakai ap ON ap.tgl_perawatan = dpo.tgl_perawatan AND ap.jam = dpo.jam AND 
-                    ap.no_rawat = dpo.no_rawat AND ap.kode_brng = dpo.kode_brng 
-                INNER JOIN satu_sehat_mapping_lokasi_ralan sml ON sml.kd_poli = rp.kd_poli 
-                INNER JOIN poliklinik pol ON pol.kd_poli = sml.kd_poli 
-                INNER JOIN pegawai pg ON rp.kd_dokter = pg.nik 
-                INNER JOIN nota_jalan nj ON nj.no_rawat = rp.no_rawat 
-                LEFT JOIN data_batch db ON db.no_batch = dpo.no_batch AND db.kode_brng = dpo.kode_brng AND db.no_faktur = dpo.no_faktur 
-                LEFT JOIN satu_sehat_immunization ssi ON ssi.no_rawat = dpo.no_rawat AND ssi.tgl_perawatan = dpo.tgl_perawatan AND 
-                    ssi.jam = dpo.jam AND ssi.kode_brng = dpo.kode_brng AND 
-                    ssi.no_batch = dpo.no_batch AND ssi.no_faktur = dpo.no_faktur 
-                WHERE dpo.no_batch <> '' 
-                  AND rp.tgl_registrasi BETWEEN :df AND :dt
+                INNER JOIN pasien ON rp.no_rkm_medis = pasien.no_rkm_medis
+                INNER JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat
+                INNER JOIN rawat_jl_dr r ON r.no_rawat = rp.no_rawat
+                INNER JOIN satu_sehat_mapping_vaksin_tindakan vt ON vt.kd_jenis_prw = r.kd_jenis_prw
+                INNER JOIN satu_sehat_mapping_vaksin smv ON smv.kode_brng = vt.kode_brng
+                INNER JOIN databarang ON databarang.kode_brng = smv.kode_brng
+                LEFT JOIN tb_exp_vaksin tev ON tev.no_rawat = rp.no_rawat
+                LEFT JOIN satu_sehat_mapping_lokasi_ralan sml ON sml.kd_poli = rp.kd_poli
+                LEFT JOIN poliklinik ON poliklinik.kd_poli = rp.kd_poli
+                INNER JOIN pegawai ON r.kd_dokter = pegawai.nik
+                LEFT JOIN satu_sehat_immunization ssi ON ssi.no_rawat = rp.no_rawat AND ssi.kode_brng = smv.kode_brng
+                WHERE rp.tgl_registrasi BETWEEN :df AND :dt
                   AND (ssi.id_immunization IS NULL OR ssi.id_immunization = '')
 
                 UNION ALL
@@ -2571,34 +2595,58 @@ class SatuSehatDatabase
                     rp.stts, rp.status_lanjut, sse.id_encounter, smv.vaksin_code, smv.vaksin_system,
                     smv.kode_brng, smv.vaksin_display, smv.route_code, smv.route_system,
                     smv.route_display, smv.dose_quantity_code, smv.dose_quantity_system,
-                    smv.dose_quantity_unit, dpo.no_batch, dpo.tgl_perawatan, dpo.jam,
-                    dpo.jml, IFNULL(ap.aturan,'') AS aturan, sml.id_lokasi_satusehat, pol.nm_poli, pg.nama, pg.no_ktp AS ktppraktisi,
-                    IFNULL(ssi.id_immunization,'') AS id_immunization, dpo.no_faktur, IFNULL(db.tgl_kadaluarsa,'') AS tgl_kadaluarsa,
-                    'Ranap' AS status_rawat
+                    smv.dose_quantity_unit,
+                    COALESCE(
+                        NULLIF(dpo.no_batch, ''),
+                        (SELECT db.no_batch FROM data_batch db WHERE db.kode_brng = smv.kode_brng AND db.sisa > 0 ORDER BY db.tgl_beli DESC LIMIT 1),
+                        (SELECT db2.no_batch FROM data_batch db2 WHERE db2.kode_brng = smv.kode_brng ORDER BY db2.tgl_beli DESC LIMIT 1),
+                        '-'
+                    ) AS no_batch,
+                    dpo.tgl_perawatan, dpo.jam,
+                    dpo.jml,
+                    IFNULL(NULLIF(ap.aturan, '-'), '1') AS aturan,
+                    COALESCE(
+                        sml_ranap.id_lokasi_satusehat,
+                        sml_ralan.id_lokasi_satusehat,
+                        ''
+                    ) AS id_lokasi_satusehat,
+                    COALESCE(bangsal.nm_bangsal, poliklinik.nm_poli, '') AS nm_poli,
+                    pegawai.nama, pegawai.no_ktp AS ktppraktisi,
+                    IFNULL(ssi.id_immunization, '') AS id_immunization,
+                    COALESCE(NULLIF(dpo.no_faktur, ''), '-') AS no_faktur,
+                    COALESCE(
+                        NULLIF((SELECT db.tgl_kadaluarsa FROM data_batch db WHERE db.no_batch = dpo.no_batch AND db.kode_brng = dpo.kode_brng AND db.tgl_kadaluarsa > dpo.tgl_perawatan LIMIT 1), '0000-00-00'),
+                        (SELECT db2.tgl_kadaluarsa FROM data_batch db2 WHERE db2.kode_brng = smv.kode_brng AND db2.sisa > 0 AND db2.tgl_kadaluarsa > dpo.tgl_perawatan ORDER BY db2.tgl_beli DESC LIMIT 1),
+                        (SELECT db3.tgl_kadaluarsa FROM data_batch db3 WHERE db3.kode_brng = smv.kode_brng AND db3.tgl_kadaluarsa > dpo.tgl_perawatan ORDER BY db3.tgl_beli DESC LIMIT 1),
+                        CASE WHEN databarang.expire > dpo.tgl_perawatan THEN NULLIF(databarang.expire, '0000-00-00') ELSE NULL END,
+                        ''
+                    ) AS tgl_kadaluarsa,
+                    rp.status_lanjut AS status_rawat,
+                    'IM-Program' AS reason_code
                 FROM reg_periksa rp
-                INNER JOIN pasien ON rp.no_rkm_medis = pasien.no_rkm_medis 
-                INNER JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat 
-                INNER JOIN detail_pemberian_obat dpo ON dpo.no_rawat = rp.no_rawat 
-                INNER JOIN satu_sehat_mapping_vaksin smv ON smv.kode_brng = dpo.kode_brng 
-                LEFT JOIN aturan_pakai ap ON ap.tgl_perawatan = dpo.tgl_perawatan AND ap.jam = dpo.jam AND 
-                    ap.no_rawat = dpo.no_rawat AND ap.kode_brng = dpo.kode_brng 
-                INNER JOIN satu_sehat_mapping_lokasi_ralan sml ON sml.kd_poli = rp.kd_poli 
-                INNER JOIN poliklinik pol ON pol.kd_poli = sml.kd_poli 
-                INNER JOIN pegawai pg ON rp.kd_dokter = pg.nik 
-                INNER JOIN nota_inap ni ON ni.no_rawat = rp.no_rawat 
-                LEFT JOIN data_batch db ON db.no_batch = dpo.no_batch AND db.kode_brng = dpo.kode_brng AND db.no_faktur = dpo.no_faktur 
-                LEFT JOIN satu_sehat_immunization ssi ON ssi.no_rawat = dpo.no_rawat AND ssi.tgl_perawatan = dpo.tgl_perawatan AND 
-                    ssi.jam = dpo.jam AND ssi.kode_brng = dpo.kode_brng AND 
-                    ssi.no_batch = dpo.no_batch AND ssi.no_faktur = dpo.no_faktur 
-                WHERE dpo.no_batch <> '' 
-                  AND rp.tgl_registrasi BETWEEN :df2 AND :dt2
+                INNER JOIN pasien ON rp.no_rkm_medis = pasien.no_rkm_medis
+                INNER JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat
+                INNER JOIN detail_pemberian_obat dpo ON dpo.no_rawat = rp.no_rawat
+                INNER JOIN satu_sehat_mapping_vaksin smv ON smv.kode_brng = dpo.kode_brng
+                INNER JOIN databarang ON databarang.kode_brng = smv.kode_brng
+                LEFT JOIN aturan_pakai ap ON ap.tgl_perawatan = dpo.tgl_perawatan AND ap.jam = dpo.jam AND ap.no_rawat = dpo.no_rawat AND ap.kode_brng = dpo.kode_brng
+                LEFT JOIN satu_sehat_mapping_lokasi_ralan sml_ralan ON sml_ralan.kd_poli = rp.kd_poli
+                LEFT JOIN poliklinik ON poliklinik.kd_poli = rp.kd_poli
+                LEFT JOIN kamar_inap ki ON ki.no_rawat = rp.no_rawat AND dpo.tgl_perawatan BETWEEN ki.tgl_masuk AND IF(ki.tgl_keluar='0000-00-00', CURRENT_DATE(), ki.tgl_keluar)
+                LEFT JOIN kamar ON kamar.kd_kamar = ki.kd_kamar
+                LEFT JOIN bangsal ON bangsal.kd_bangsal = kamar.kd_bangsal
+                LEFT JOIN satu_sehat_mapping_lokasi_ranap sml_ranap ON sml_ranap.kd_kamar = ki.kd_kamar
+                LEFT JOIN dpjp_ranap ON dpjp_ranap.no_rawat = rp.no_rawat
+                LEFT JOIN pegawai ON pegawai.nik = COALESCE(dpjp_ranap.kd_dokter, rp.kd_dokter)
+                LEFT JOIN satu_sehat_immunization ssi ON ssi.no_rawat = dpo.no_rawat AND ssi.kode_brng = dpo.kode_brng
+                WHERE rp.tgl_registrasi BETWEEN :df2 AND :dt2
                   AND (ssi.id_immunization IS NULL OR ssi.id_immunization = '')
             ) AS combined
             ORDER BY tgl_perawatan, jam
         ";
         
         $params = ['df' => $dateFrom, 'dt' => $dateTo, 'df2' => $dateFrom, 'dt2' => $dateTo];
-                return $this->paginatedFetch(__FUNCTION__, $sql, $params, $offsetOrAfter, $limit);
+        return $this->paginatedFetch(__FUNCTION__, $sql, $params, $offsetOrAfter, $limit);
     }
 
     public function fetchPendingImmunizationUpdate(string $dateFrom, string $dateTo, ?int $limit = null, int|array|null $offsetOrAfter = 0): array
@@ -2610,27 +2658,52 @@ class SatuSehatDatabase
                     rp.stts, rp.status_lanjut, sse.id_encounter, smv.vaksin_code, smv.vaksin_system,
                     smv.kode_brng, smv.vaksin_display, smv.route_code, smv.route_system,
                     smv.route_display, smv.dose_quantity_code, smv.dose_quantity_system,
-                    smv.dose_quantity_unit, dpo.no_batch, dpo.tgl_perawatan, dpo.jam,
-                    dpo.jml, IFNULL(ap.aturan,'') AS aturan, sml.id_lokasi_satusehat, pol.nm_poli, pg.nama, pg.no_ktp AS ktppraktisi,
-                    ssi.id_immunization, dpo.no_faktur, IFNULL(db.tgl_kadaluarsa,'') AS tgl_kadaluarsa,
-                    'Ralan' AS status_rawat
+                    smv.dose_quantity_unit,
+                    COALESCE(
+                        NULLIF(CASE WHEN vt.posisi_batch = 2 THEN tev.batch2 ELSE tev.batch END, ''),
+                        (SELECT db.no_batch FROM data_batch db WHERE db.kode_brng = smv.kode_brng AND db.sisa > 0 ORDER BY db.tgl_beli DESC LIMIT 1),
+                        (SELECT db2.no_batch FROM data_batch db2 WHERE db2.kode_brng = smv.kode_brng ORDER BY db2.tgl_beli DESC LIMIT 1),
+                        '-'
+                    ) AS no_batch,
+                    r.tgl_perawatan, r.jam_rawat AS jam,
+                    1 AS jml, '1' AS aturan,
+                    IFNULL(sml.id_lokasi_satusehat, '') AS id_lokasi_satusehat,
+                    poliklinik.nm_poli, pegawai.nama, pegawai.no_ktp AS ktppraktisi,
+                    ssi.id_immunization,
+                    COALESCE(
+                        NULLIF((SELECT db.no_faktur FROM data_batch db WHERE db.kode_brng = smv.kode_brng AND db.sisa > 0 ORDER BY db.tgl_beli DESC LIMIT 1), ''),
+                        '-'
+                    ) AS no_faktur,
+                    COALESCE(
+                        NULLIF(
+                            CASE 
+                                WHEN (CASE WHEN vt.posisi_batch = 2 THEN tev.batch2 ELSE tev.batch END) != '' 
+                                     AND (CASE WHEN vt.posisi_batch = 2 THEN tev.expired2 ELSE tev.expired END) > r.tgl_perawatan
+                                THEN (CASE WHEN vt.posisi_batch = 2 THEN tev.expired2 ELSE tev.expired END)
+                                ELSE NULL 
+                            END, '0000-00-00'
+                        ),
+                        (SELECT db.tgl_kadaluarsa FROM data_batch db WHERE db.kode_brng = smv.kode_brng AND db.sisa > 0 AND db.tgl_kadaluarsa > r.tgl_perawatan ORDER BY db.tgl_beli DESC LIMIT 1),
+                        (SELECT db2.tgl_kadaluarsa FROM data_batch db2 WHERE db2.kode_brng = smv.kode_brng AND db2.tgl_kadaluarsa > r.tgl_perawatan ORDER BY db2.tgl_beli DESC LIMIT 1),
+                        CASE WHEN databarang.expire > r.tgl_perawatan THEN NULLIF(databarang.expire, '0000-00-00') ELSE NULL END,
+                        ''
+                    ) AS tgl_kadaluarsa,
+                    'Ralan' AS status_rawat,
+                    vt.reason_code
                 FROM reg_periksa rp
-                INNER JOIN pasien ON rp.no_rkm_medis = pasien.no_rkm_medis 
-                INNER JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat 
-                INNER JOIN detail_pemberian_obat dpo ON dpo.no_rawat = rp.no_rawat 
-                INNER JOIN satu_sehat_mapping_vaksin smv ON smv.kode_brng = dpo.kode_brng 
-                LEFT JOIN aturan_pakai ap ON ap.tgl_perawatan = dpo.tgl_perawatan AND ap.jam = dpo.jam AND 
-                    ap.no_rawat = dpo.no_rawat AND ap.kode_brng = dpo.kode_brng 
-                INNER JOIN satu_sehat_mapping_lokasi_ralan sml ON sml.kd_poli = rp.kd_poli 
-                INNER JOIN poliklinik pol ON pol.kd_poli = sml.kd_poli 
-                INNER JOIN pegawai pg ON rp.kd_dokter = pg.nik 
-                INNER JOIN nota_jalan nj ON nj.no_rawat = rp.no_rawat 
-                LEFT JOIN data_batch db ON db.no_batch = dpo.no_batch AND db.kode_brng = dpo.kode_brng AND db.no_faktur = dpo.no_faktur 
-                INNER JOIN satu_sehat_immunization ssi ON ssi.no_rawat = dpo.no_rawat AND ssi.tgl_perawatan = dpo.tgl_perawatan AND 
-                    ssi.jam = dpo.jam AND ssi.kode_brng = dpo.kode_brng AND 
-                    ssi.no_batch = dpo.no_batch AND ssi.no_faktur = dpo.no_faktur 
-                WHERE dpo.no_batch <> '' 
-                  AND rp.tgl_registrasi BETWEEN :df AND :dt
+                INNER JOIN pasien ON rp.no_rkm_medis = pasien.no_rkm_medis
+                INNER JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat
+                INNER JOIN rawat_jl_dr r ON r.no_rawat = rp.no_rawat
+                INNER JOIN satu_sehat_mapping_vaksin_tindakan vt ON vt.kd_jenis_prw = r.kd_jenis_prw
+                INNER JOIN satu_sehat_mapping_vaksin smv ON smv.kode_brng = vt.kode_brng
+                INNER JOIN databarang ON databarang.kode_brng = smv.kode_brng
+                LEFT JOIN tb_exp_vaksin tev ON tev.no_rawat = rp.no_rawat
+                LEFT JOIN satu_sehat_mapping_lokasi_ralan sml ON sml.kd_poli = rp.kd_poli
+                LEFT JOIN poliklinik ON poliklinik.kd_poli = rp.kd_poli
+                INNER JOIN pegawai ON r.kd_dokter = pegawai.nik
+                INNER JOIN satu_sehat_immunization ssi ON ssi.no_rawat = rp.no_rawat AND ssi.kode_brng = smv.kode_brng
+                WHERE rp.tgl_registrasi BETWEEN :df AND :dt
+                  AND ssi.id_immunization IS NOT NULL AND ssi.id_immunization <> ''
 
                 UNION ALL
 
@@ -2639,33 +2712,58 @@ class SatuSehatDatabase
                     rp.stts, rp.status_lanjut, sse.id_encounter, smv.vaksin_code, smv.vaksin_system,
                     smv.kode_brng, smv.vaksin_display, smv.route_code, smv.route_system,
                     smv.route_display, smv.dose_quantity_code, smv.dose_quantity_system,
-                    smv.dose_quantity_unit, dpo.no_batch, dpo.tgl_perawatan, dpo.jam,
-                    dpo.jml, IFNULL(ap.aturan,'') AS aturan, sml.id_lokasi_satusehat, pol.nm_poli, pg.nama, pg.no_ktp AS ktppraktisi,
-                    ssi.id_immunization, dpo.no_faktur, IFNULL(db.tgl_kadaluarsa,'') AS tgl_kadaluarsa,
-                    'Ranap' AS status_rawat
+                    smv.dose_quantity_unit,
+                    COALESCE(
+                        NULLIF(dpo.no_batch, ''),
+                        (SELECT db.no_batch FROM data_batch db WHERE db.kode_brng = smv.kode_brng AND db.sisa > 0 ORDER BY db.tgl_beli DESC LIMIT 1),
+                        (SELECT db2.no_batch FROM data_batch db2 WHERE db2.kode_brng = smv.kode_brng ORDER BY db2.tgl_beli DESC LIMIT 1),
+                        '-'
+                    ) AS no_batch,
+                    dpo.tgl_perawatan, dpo.jam,
+                    dpo.jml,
+                    IFNULL(NULLIF(ap.aturan, '-'), '1') AS aturan,
+                    COALESCE(
+                        sml_ranap.id_lokasi_satusehat,
+                        sml_ralan.id_lokasi_satusehat,
+                        ''
+                    ) AS id_lokasi_satusehat,
+                    COALESCE(bangsal.nm_bangsal, poliklinik.nm_poli, '') AS nm_poli,
+                    pegawai.nama, pegawai.no_ktp AS ktppraktisi,
+                    ssi.id_immunization,
+                    COALESCE(NULLIF(dpo.no_faktur, ''), '-') AS no_faktur,
+                    COALESCE(
+                        NULLIF((SELECT db.tgl_kadaluarsa FROM data_batch db WHERE db.no_batch = dpo.no_batch AND db.kode_brng = dpo.kode_brng AND db.tgl_kadaluarsa > dpo.tgl_perawatan LIMIT 1), '0000-00-00'),
+                        (SELECT db2.tgl_kadaluarsa FROM data_batch db2 WHERE db2.kode_brng = smv.kode_brng AND db2.sisa > 0 AND db2.tgl_kadaluarsa > dpo.tgl_perawatan ORDER BY db2.tgl_beli DESC LIMIT 1),
+                        (SELECT db3.tgl_kadaluarsa FROM data_batch db3 WHERE db3.kode_brng = smv.kode_brng AND db3.tgl_kadaluarsa > dpo.tgl_perawatan ORDER BY db3.tgl_beli DESC LIMIT 1),
+                        CASE WHEN databarang.expire > dpo.tgl_perawatan THEN NULLIF(databarang.expire, '0000-00-00') ELSE NULL END,
+                        ''
+                    ) AS tgl_kadaluarsa,
+                    rp.status_lanjut AS status_rawat,
+                    'IM-Program' AS reason_code
                 FROM reg_periksa rp
-                INNER JOIN pasien ON rp.no_rkm_medis = pasien.no_rkm_medis 
-                INNER JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat 
-                INNER JOIN detail_pemberian_obat dpo ON dpo.no_rawat = rp.no_rawat 
-                INNER JOIN satu_sehat_mapping_vaksin smv ON smv.kode_brng = dpo.kode_brng 
-                LEFT JOIN aturan_pakai ap ON ap.tgl_perawatan = dpo.tgl_perawatan AND ap.jam = dpo.jam AND 
-                    ap.no_rawat = dpo.no_rawat AND ap.kode_brng = dpo.kode_brng 
-                INNER JOIN satu_sehat_mapping_lokasi_ralan sml ON sml.kd_poli = rp.kd_poli 
-                INNER JOIN poliklinik pol ON pol.kd_poli = sml.kd_poli 
-                INNER JOIN pegawai pg ON rp.kd_dokter = pg.nik 
-                INNER JOIN nota_inap ni ON ni.no_rawat = rp.no_rawat 
-                LEFT JOIN data_batch db ON db.no_batch = dpo.no_batch AND db.kode_brng = dpo.kode_brng AND db.no_faktur = dpo.no_faktur 
-                INNER JOIN satu_sehat_immunization ssi ON ssi.no_rawat = dpo.no_rawat AND ssi.tgl_perawatan = dpo.tgl_perawatan AND 
-                    ssi.jam = dpo.jam AND ssi.kode_brng = dpo.kode_brng AND 
-                    ssi.no_batch = dpo.no_batch AND ssi.no_faktur = dpo.no_faktur 
-                WHERE dpo.no_batch <> '' 
-                  AND rp.tgl_registrasi BETWEEN :df2 AND :dt2
+                INNER JOIN pasien ON rp.no_rkm_medis = pasien.no_rkm_medis
+                INNER JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat
+                INNER JOIN detail_pemberian_obat dpo ON dpo.no_rawat = rp.no_rawat
+                INNER JOIN satu_sehat_mapping_vaksin smv ON smv.kode_brng = dpo.kode_brng
+                INNER JOIN databarang ON databarang.kode_brng = smv.kode_brng
+                LEFT JOIN aturan_pakai ap ON ap.tgl_perawatan = dpo.tgl_perawatan AND ap.jam = dpo.jam AND ap.no_rawat = dpo.no_rawat AND ap.kode_brng = dpo.kode_brng
+                LEFT JOIN satu_sehat_mapping_lokasi_ralan sml_ralan ON sml_ralan.kd_poli = rp.kd_poli
+                LEFT JOIN poliklinik ON poliklinik.kd_poli = rp.kd_poli
+                LEFT JOIN kamar_inap ki ON ki.no_rawat = rp.no_rawat AND dpo.tgl_perawatan BETWEEN ki.tgl_masuk AND IF(ki.tgl_keluar='0000-00-00', CURRENT_DATE(), ki.tgl_keluar)
+                LEFT JOIN kamar ON kamar.kd_kamar = ki.kd_kamar
+                LEFT JOIN bangsal ON bangsal.kd_bangsal = kamar.kd_bangsal
+                LEFT JOIN satu_sehat_mapping_lokasi_ranap sml_ranap ON sml_ranap.kd_kamar = ki.kd_kamar
+                LEFT JOIN dpjp_ranap ON dpjp_ranap.no_rawat = rp.no_rawat
+                LEFT JOIN pegawai ON pegawai.nik = COALESCE(dpjp_ranap.kd_dokter, rp.kd_dokter)
+                INNER JOIN satu_sehat_immunization ssi ON ssi.no_rawat = dpo.no_rawat AND ssi.kode_brng = dpo.kode_brng
+                WHERE rp.tgl_registrasi BETWEEN :df2 AND :dt2
+                  AND ssi.id_immunization IS NOT NULL AND ssi.id_immunization <> ''
             ) AS combined
             ORDER BY tgl_perawatan, jam
         ";
         
         $params = ['df' => $dateFrom, 'dt' => $dateTo, 'df2' => $dateFrom, 'dt2' => $dateTo];
-                return $this->paginatedFetch(__FUNCTION__, $sql, $params, $offsetOrAfter, $limit);
+        return $this->paginatedFetch(__FUNCTION__, $sql, $params, $offsetOrAfter, $limit);
     }
 
     public function saveImmunization(string $noRawat, string $tglPerawatan, string $jam, string $kodeBrng, string $noBatch, string $noFaktur, string $idImmunization): bool
