@@ -26,6 +26,8 @@ class SatuSehatConfig
     public readonly int    $batchSize;
     public readonly string $memoryLimit;
     public readonly bool   $verbosePayload;
+    public readonly string $immunizationExpirationMode;
+    public readonly int    $immunizationFallbackMonths;
     /**
      * TLS peer verification for SATUSEHAT API calls. Env: SATUSEHAT_VERIFY_TLS
      * (default 'false' — legacy CLI behavior). The panel opts in via its own
@@ -148,6 +150,8 @@ class SatuSehatConfig
         $this->memoryLimit    = $this->get('SATUSEHAT_MEMORY_LIMIT', '512M');
         $this->verbosePayload = $this->get('SATUSEHAT_VERBOSE_PAYLOAD', 'false') === 'true';
         $this->verifyTls      = $this->get('SATUSEHAT_VERIFY_TLS', 'false') === 'true';
+        $this->immunizationExpirationMode   = strtolower($this->get('SATUSEHAT_IMMUNIZATION_EXPIRATION_MODE', 'fallback'));
+        $this->immunizationFallbackMonths  = (int) $this->get('SATUSEHAT_IMMUNIZATION_FALLBACK_MONTHS', '12');
 
         $logDir = $this->get('LOG_DIR', 'logs');
         if (!str_starts_with($logDir, '/')) {
@@ -173,7 +177,7 @@ class SatuSehatConfig
 
     private function get(string $key, string $default = ''): string
     {
-        return $this->env[$key] ?? $default;
+        return (string) ($this->env[$key] ?? $default);
     }
 
     private function require(string $key): string

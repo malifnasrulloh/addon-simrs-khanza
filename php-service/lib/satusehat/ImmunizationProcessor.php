@@ -90,6 +90,16 @@ class SatuSehatImmunizationProcessor
                 continue;
             }
 
+            $rawExp = $imm['tgl_kadaluarsa'] ?? '';
+            $occDateOnly = !empty($tglPerawatan) ? substr($tglPerawatan, 0, 10) : '';
+            $isRawExpValid = (!empty($rawExp) && $rawExp !== '0000-00-00' && strpos($rawExp, '0000') === false && (!$occDateOnly || $rawExp > $occDateOnly));
+
+            if (!$isRawExpValid && $this->config->immunizationExpirationMode === 'strict') {
+                $this->log->warning("[PHASE 1] {$noRawat}: Invalid or expired vaccine date ('{$rawExp}' <= '{$tglPerawatan}'). Skipped due to strict mode.");
+                $this->skipCount++;
+                continue;
+            }
+
             $nikPasien = $imm['no_ktp'];
             $nikPraktisi = $imm['ktppraktisi'];
 
@@ -107,11 +117,18 @@ class SatuSehatImmunizationProcessor
                 continue;
             }
 
+            $fallbackMonths = ($this->config->immunizationExpirationMode === 'fallback') ? $this->config->immunizationFallbackMonths : 0;
             $payload = SatuSehatPayloadBuilder::immunization(
                 $imm,
                 $idPasien,
-                $idDokter
+                $idDokter,
+                '',
+                $fallbackMonths
             );
+
+            if (!$isRawExpValid && isset($payload['expirationDate'])) {
+                $this->log->info("[PHASE 1] {$noRawat}: Vaccine expiration synthesized to {$payload['expirationDate']} (+{$fallbackMonths}m from {$tglPerawatan})");
+            }
 
             $this->log->info("[PHASE 1] {$noRawat}: POST /Immunization (Vaccine Code: {$imm['vaksin_code']}, Batch: {$noBatch})");
             $result = $this->api->post('/Immunization', $payload);
@@ -192,6 +209,16 @@ $isRule = \SatuSehatClient::classifyError($result) === 'failed_rule';
                 continue;
             }
 
+            $rawExp = $imm['tgl_kadaluarsa'] ?? '';
+            $occDateOnly = !empty($tglPerawatan) ? substr($tglPerawatan, 0, 10) : '';
+            $isRawExpValid = (!empty($rawExp) && $rawExp !== '0000-00-00' && strpos($rawExp, '0000') === false && (!$occDateOnly || $rawExp > $occDateOnly));
+
+            if (!$isRawExpValid && $this->config->immunizationExpirationMode === 'strict') {
+                $this->log->warning("[PHASE 2] {$noRawat}: Invalid or expired vaccine date ('{$rawExp}' <= '{$tglPerawatan}'). Skipped due to strict mode.");
+                $this->skipCount++;
+                continue;
+            }
+
             $nikPasien = $imm['no_ktp'];
             $nikPraktisi = $imm['ktppraktisi'];
 
@@ -209,8 +236,12 @@ $isRule = \SatuSehatClient::classifyError($result) === 'failed_rule';
                 continue;
             }
 
+            $fallbackMonths = ($this->config->immunizationExpirationMode === 'fallback') ? $this->config->immunizationFallbackMonths : 0;
             // Build PATCH operations — confirm completed status
-            $payload = SatuSehatPayloadBuilder::immunization($imm, $idPasien, $idDokter, $idImmunization);
+            $payload = SatuSehatPayloadBuilder::immunization($imm, $idPasien, $idDokter, $idImmunization, $fallbackMonths);
+            if (!$isRawExpValid && isset($payload['expirationDate'])) {
+                $this->log->info("[PHASE 2] {$noRawat}: Vaccine expiration synthesized to {$payload['expirationDate']} (+{$fallbackMonths}m from {$tglPerawatan})");
+            }
             $ops = SatuSehatPayloadBuilder::payloadToPatchOps($payload);
 
             $this->log->info("[PHASE 2] {$noRawat}: PATCH /Immunization/{$idImmunization} (" . count($ops) . " ops)");

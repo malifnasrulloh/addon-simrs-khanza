@@ -1397,22 +1397,26 @@ class SatuSehatPayloadBuilder
         array $imm,
         string $idPasien,
         string $idDokter,
-        string $idImmunization = ''
+        string $idImmunization = '',
+        int $fallbackMonths = 12
     ): array {
-        // Copy-paste leftover from medication(): `$p` was never defined here
-        // and is never used below — the builder reads `$imm` directly.
-        // Removing it fixes a TypeError that crashed every Immunization sync.
         // Occurrence time
         $occurrenceDateTime = self::sanitizeDateTime($imm['tgl_perawatan'] ?? null, $imm['jam'] ?? null, $imm);
+        $occDateOnly = !empty($imm['tgl_perawatan']) ? substr($imm['tgl_perawatan'], 0, 10) : '';
         
-        // Expiration date (only if valid and strictly after occurrence date as required by SatuSehat)
+        // Expiration date (must be strictly after occurrence date as required by SatuSehat)
         $expirationDate = null;
         if (!empty($imm['tgl_kadaluarsa']) && $imm['tgl_kadaluarsa'] !== '0000-00-00' && strpos($imm['tgl_kadaluarsa'], '0000') === false) {
             $expFormatted = self::sanitizeDateTime($imm['tgl_kadaluarsa'], null, [], [], true);
-            $occDateOnly = !empty($imm['tgl_perawatan']) ? substr($imm['tgl_perawatan'], 0, 10) : '';
             if ($expFormatted && (!$occDateOnly || $expFormatted > $occDateOnly)) {
                 $expirationDate = $expFormatted;
             }
+        }
+
+        // Synthesize fallback expiration date if invalid/missing: tgl_perawatan + N months
+        if (!$expirationDate && $fallbackMonths > 0) {
+            $baseTimestamp = !empty($occDateOnly) ? strtotime($occDateOnly) : time();
+            $expirationDate = date('Y-m-d', strtotime("+{$fallbackMonths} months", $baseTimestamp));
         }
 
         // Parse dose number from 'aturan' (e.g. "Dosis 1", "Dosis 2", etc.)
