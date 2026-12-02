@@ -72,8 +72,7 @@ class BPJSICareApi
             'kodedokter' => $kodeDokter,
         ], JSON_UNESCAPED_UNICODE);
 
-        $this->log->debug("[API] POST {$url}");
-        $this->log->debug("[API] Payload: {$payload}");
+        $this->log->info("[API] POST {$url} | Payload: {$payload}");
 
         $result = $this->curlPost($url, $payload, $headers);
 
@@ -81,7 +80,7 @@ class BPJSICareApi
             return ['success' => false, 'url' => null, 'message' => 'cURL error: ' . $result['error'], 'timestamp' => $timestamp];
         }
 
-        $this->log->debug("[API] HTTP {$result['http_code']} | Body: " . substr($result['body'], 0, 500));
+        $this->log->info("[API] HTTP {$result['http_code']} | Body: {$result['body']}");
 
         $json = json_decode($result['body'], true);
         if (json_last_error() !== JSON_ERROR_NONE) {
@@ -103,7 +102,7 @@ class BPJSICareApi
 
         try {
             $decrypted = $this->decrypt($encrypted, $timestamp);
-            $this->log->debug("[API] Decrypted: " . substr($decrypted, 0, 300));
+            $this->log->info("[API] Decrypted: {$decrypted}");
 
             $parsed = json_decode($decrypted, true);
             $icareUrl = $parsed['url'] ?? null;

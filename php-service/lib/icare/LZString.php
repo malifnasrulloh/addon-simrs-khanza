@@ -16,6 +16,29 @@ class LZString
     private static string $keyStrUriSafe = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$';
     private static array $baseReverseDic = [];
 
+    private static function chrUtf8(int $codePoint): string
+    {
+        if (function_exists('mb_chr')) {
+            return mb_chr($codePoint, 'UTF-8');
+        }
+        if ($codePoint < 0x80) {
+            return chr($codePoint);
+        }
+        if ($codePoint < 0x800) {
+            return chr(0xC0 | ($codePoint >> 6))
+                . chr(0x80 | ($codePoint & 0x3F));
+        }
+        if ($codePoint < 0x10000) {
+            return chr(0xE0 | ($codePoint >> 12))
+                . chr(0x80 | (($codePoint >> 6) & 0x3F))
+                . chr(0x80 | ($codePoint & 0x3F));
+        }
+        return chr(0xF0 | ($codePoint >> 18))
+            . chr(0x80 | (($codePoint >> 12) & 0x3F))
+            . chr(0x80 | (($codePoint >> 6) & 0x3F))
+            . chr(0x80 | ($codePoint & 0x3F));
+    }
+
     private static function getBaseValue(string $alphabet, string $character): int
     {
         if (!isset(self::$baseReverseDic[$alphabet])) {
@@ -110,7 +133,7 @@ class LZString
                     $bits |= ($resb > 0 ? 1 : 0) * $power;
                     $power <<= 1;
                 }
-                $c = mb_chr($bits, 'UTF-8');
+                $c = self::chrUtf8($bits);
                 break;
             case 2:
                 return '';
@@ -173,7 +196,7 @@ class LZString
                         $bits |= ($resb > 0 ? 1 : 0) * $power;
                         $power <<= 1;
                     }
-                    $dictionary[$dictSize++] = mb_chr($bits, 'UTF-8');
+                    $dictionary[$dictSize++] = self::chrUtf8($bits);
                     $cc = $dictSize - 1;
                     $enlargeIn--;
                     break;

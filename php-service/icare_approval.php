@@ -7,24 +7,26 @@
  * outpatient (Ralan) registrations. Runs headlessly via cURL.
  *
  * Usage:
- *   php icare_approval.php                  # Normal run
- *   php icare_approval.php --dry-run        # DB query only, no API calls
- *   php icare_approval.php --verbose        # Extra debug output
- *   php icare_approval.php --no-cache       # Ignore cache, re-process all
- *   php icare_approval.php --help           # Show help
+ *   php8.4 icare_approval.php                                    # Normal run
+ *   php8.4 icare_approval.php --dry-run                          # DB query only, no API calls
+ *   php8.4 icare_approval.php --verbose                          # Extra debug output
+ *   php8.4 icare_approval.php --no-cache                         # Ignore cache, re-process all
+ *   php8.4 icare_approval.php --limit=5                          # Limit DB rows processed
+ *   php8.4 icare_approval.php --param=000000000 --dokter=000000  # Single-target test
+ *   php8.4 icare_approval.php --help                             # Show help
  *
  * Cron example (every 30 minutes during work hours):
- *   *30 7-17 * * 1-6 cd /path/to/php-service && php icare_approval.php
+ *   *\/30 7-17 * * 1-6 cd /path/to/php-service && php8.4 icare_approval.php >> /dev/null 2>&1
  *
  * @author  malifnasrulloh (converted from Java by Antigravity)
- * @version 1.0.0
+ * @version 1.1.0
  */
 
 declare(strict_types=1);
 
 // ─── Bootstrap ─────────────────────────────────────────────────────────────
 define('SERVICE_NAME', 'KhanzaICareAutoApprove');
-define('SERVICE_VERSION', '1.0.0');
+define('SERVICE_VERSION', '1.1.0');
 define('BASE_DIR', __DIR__);
 
 if (php_sapi_name() !== 'cli') {
@@ -40,7 +42,7 @@ require_once BASE_DIR . '/lib/icare/HeadlessApproval.php';
 require_once BASE_DIR . '/lib/icare/PatientCache.php';
 
 // ─── CLI arguments ────────────────────────────────────────────────────────
-$options = getopt('', ['help', 'dry-run', 'verbose', 'no-cache']);
+$options = getopt('', ['help', 'dry-run', 'verbose', 'no-cache', 'param:', 'dokter:', 'limit:']);
 
 if (isset($options['help'])) {
     $ver = SERVICE_VERSION;
@@ -51,35 +53,55 @@ if (isset($options['help'])) {
     ╚══════════════════════════════════════════════════════════════╝
 
     Usage:
-      php icare_approval.php [options]
+      php8.4 icare_approval.php [options]
 
     Options:
-      --help       Show this help message
-      --dry-run    Query DB only, skip API calls and approval
-      --verbose    Enable debug-level logging
-      --no-cache   Ignore daily cache, re-process all patients
+      --help            Show this help message
+      --dry-run         Query DB only, skip API calls and approval
+      --verbose         Enable debug-level logging
+      --no-cache        Ignore daily cache, re-process all patients
+      --limit=N         Process at most N patients from DB query
+      --param=VALUE     Test a single No.Kartu/NIK directly (requires --dokter)
+      --dokter=CODE     BPJS doctor code for --param single-target test
 
     Flow:
-      1. Fetch today's Ralan patients from DB
-      2. For each patient (NIK preferred, fallback to No Kartu):
-         a. POST to BPJS wsihs /api/RS/validate
+      1. Fetch today's non-cancelled Ralan patients (all payers, incl. Umum/IGD)
+      2. For each patient (No. Kartu 13-digit preferred, runtime fallback to NIK 16-digit):
+         a. POST to BPJS wsihs /api/rs/validate
          b. Decrypt response (AES-256-CBC + LZString)
-         c. Simulate browser approval flow via cURL
-      3. Cache successful approvals to avoid re-processing
+         c. Run 4-step headless approval (GET -> cekVerifikasi3 -> approvalIC -> cekVerifikasi3)
+      3. Cache successful approvals to avoid re-processing (failed entries retry next run)
 
     Environment:
-      Copy .env.example to .env and fill in ICARE_* credentials.
+      Copy .env.example to .env and set ICARE_USER_KEY (ICARE_CONS_ID / ICARE_SECRET_KEY
+      fall back to MOBILEJKN_* if left empty).
 
     Cron (every 30 min, work hours):
-      */30 7-17 * * 1-6 cd /path/to/php-service && php icare_approval.php
+      */30 7-17 * * 1-6 cd /path/to/php-service && php8.4 icare_approval.php
 
     HELP;
     exit(0);
 }
 
-$isDryRun  = isset($options['dry-run']);
-$isVerbose = isset($options['verbose']);
-$noCache   = isset($options['no-cache']);
+$isDryRun   = isset($options['dry-run']);
+$isVerbose  = isset($options['verbose']);
+$noCache    = isset($options['no-cache']);
+$testParam  = isset($options['param']) ? trim((string) $options['param']) : null;
+$testDokter = isset($options['dokter']) ? trim((string) $options['dokter']) : null;
+$limitOpt   = isset($options['limit']) ? (int) $options['limit'] : null;
+
+if (($testParam !== null) !== ($testDokter !== null)) {
+    fwrite(STDERR, "[ERROR] --param and --dokter must be provided together.\n");
+    exit(1);
+}
+if ($testParam !== null && ($testParam === '' || $testDokter === '' || !ctype_digit($testDokter))) {
+    fwrite(STDERR, "[ERROR] --param must be non-empty and --dokter must be a numeric BPJS doctor code.\n");
+    exit(1);
+}
+if (isset($options['limit']) && ($limitOpt === null || $limitOpt <= 0)) {
+    fwrite(STDERR, "[ERROR] --limit must be a positive integer.\n");
+    exit(1);
+}
 
 // ─── Load .env ────────────────────────────────────────────────────────────
 $envFile = BASE_DIR . '/.env';
@@ -95,26 +117,105 @@ date_default_timezone_set($env['TIMEZONE'] ?? 'Asia/Jakarta');
 $logDir = $env['LOG_DIR'] ?? 'logs';
 $logLevel = $isVerbose ? 'DEBUG' : strtoupper($env['LOG_LEVEL'] ?? 'INFO');
 $log = new Logger($logDir, 'icare', $logLevel, $isVerbose);
-$retentionDays = (int)($env['LOG_RETENTION_DAYS'] ?? 30);
+$retentionDays = (int) ($env['LOG_RETENTION_DAYS'] ?? 30);
 $log->cleanOldLogs($retentionDays);
 
+// ─── File Locking (prevent overlapping cron runs) ─────────────────────────
+$lockFile = sys_get_temp_dir() . '/icare_approval.lock';
+$lockFp = @fopen($lockFile, 'c');
+if ($lockFp === false) {
+    $log->error("[LOCK] Cannot create lock file: {$lockFile}");
+    exit(1);
+}
+
+if (!flock($lockFp, LOCK_EX | LOCK_NB)) {
+    $existingPid = @file_get_contents($lockFile);
+    if ($existingPid !== false) {
+        $existingPid = trim($existingPid);
+        if ($existingPid !== '' && function_exists('posix_kill') && posix_kill((int) $existingPid, 0)) {
+            $log->warning("[LOCK] Another instance (PID {$existingPid}) is still running. Exiting.");
+            fclose($lockFp);
+            exit(0);
+        }
+        $log->warning("[LOCK] Stale lock found (PID {$existingPid} is dead). Taking over.");
+    }
+    flock($lockFp, LOCK_EX);
+}
+
+ftruncate($lockFp, 0);
+fwrite($lockFp, (string) getmypid());
+fflush($lockFp);
+
+register_shutdown_function(function () use ($lockFp, $lockFile): void {
+    if (is_resource($lockFp)) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
+    }
+    @unlink($lockFile);
+});
+
+// ─── Resolve credentials & delays ─────────────────────────────────────────
+$icareConsId    = trim($env['ICARE_CONS_ID'] ?? '') ?: trim($env['MOBILEJKN_CONS_ID'] ?? '');
+$icareSecretKey = trim($env['ICARE_SECRET_KEY'] ?? '') ?: trim($env['MOBILEJKN_SECRET_KEY'] ?? '');
+$icareUserKey   = trim($env['ICARE_USER_KEY'] ?? '');
+$icareBaseUrl   = trim($env['ICARE_BASE_URL'] ?? '') ?: 'https://apijkn.bpjs-kesehatan.go.id/wsihs';
+
+$delayMin = max(0, (int) ($env['ICARE_DELAY_MIN'] ?? 5));
+$delayMax = max($delayMin, (int) ($env['ICARE_DELAY_MAX'] ?? 10));
+
 // ─── Banner ───────────────────────────────────────────────────────────────
+$isSingleTest = ($testParam !== null);
+$modeLabel = $isDryRun ? 'DRY-RUN' : ($isSingleTest ? 'SINGLE-TEST' : 'PRODUCTION');
 $log->info('══════════════════════════════════════════════════════════════');
 $log->info('  SIMRS Khanza - iCare Auto Approval Service');
 $log->info('  Version: ' . SERVICE_VERSION . ' | PHP ' . PHP_VERSION);
 $log->info('  Timestamp: ' . date('Y-m-d H:i:s T'));
-$log->info('  Mode: ' . ($isDryRun ? 'DRY-RUN' : 'PRODUCTION') . ($noCache ? ' | CACHE-DISABLED' : ''));
+$log->info('  Mode: ' . $modeLabel . ($noCache ? ' | CACHE-DISABLED' : ''));
+$log->info("  Delay: {$delayMin}-{$delayMax}s | Base URL: {$icareBaseUrl}");
 $log->info('══════════════════════════════════════════════════════════════');
 
 // ─── Validate config ──────────────────────────────────────────────────────
-$required = ['DB_HOST', 'DB_NAME', 'DB_USER', 'ICARE_CONS_ID', 'ICARE_SECRET_KEY', 'ICARE_USER_KEY', 'ICARE_BASE_URL'];
-$missing = [];
-foreach ($required as $key) {
-    if (empty($env[$key])) $missing[] = $key;
+$missingApi = [];
+if ($icareConsId === '')    $missingApi[] = 'ICARE_CONS_ID (or MOBILEJKN_CONS_ID)';
+if ($icareSecretKey === '') $missingApi[] = 'ICARE_SECRET_KEY (or MOBILEJKN_SECRET_KEY)';
+if ($icareUserKey === '')   $missingApi[] = 'ICARE_USER_KEY';
+
+$missingDb = [];
+if (!$isSingleTest) {
+    foreach (['DB_HOST', 'DB_NAME', 'DB_USER'] as $dbKey) {
+        if (empty($env[$dbKey])) $missingDb[] = $dbKey;
+    }
 }
-if (!empty($missing)) {
-    $log->error('Missing required env vars: ' . implode(', ', $missing));
+
+if (!empty($missingDb)) {
+    $log->error('Missing required DB env vars: ' . implode(', ', $missingDb));
     exit(1);
+}
+if (!empty($missingApi)) {
+    if ($isDryRun) {
+        $log->warning('Missing API env vars (ignored in --dry-run): ' . implode(', ', $missingApi));
+    } else {
+        $log->error('Missing required env vars: ' . implode(', ', $missingApi));
+        exit(1);
+    }
+}
+
+$api = new BPJSICareApi(
+    $icareConsId,
+    $icareSecretKey,
+    $icareUserKey,
+    $icareBaseUrl,
+    $log
+);
+$browser = new HeadlessApproval($log, $log->getLogDir() . '/tmp');
+
+// ─── Single-target test mode ──────────────────────────────────────────────
+if ($isSingleTest) {
+    $log->info("[TEST] Running isolated test for param={$testParam}, kodedokter={$testDokter}");
+    $candidates = [['type' => strlen($testParam) === 16 ? 'NIK' : 'No.Kartu', 'value' => $testParam]];
+    $outcome = processPatientFlow($api, $browser, null, $log, $candidates, $testDokter, 'TEST', true, $isDryRun);
+    $log->info("[TEST] Outcome: {$outcome}");
+    exit($outcome === 'failed' ? 2 : 0);
 }
 
 // ─── Database ─────────────────────────────────────────────────────────────
@@ -138,10 +239,10 @@ try {
 }
 
 // ─── Fetch patients ───────────────────────────────────────────────────────
-$log->info('[QUERY] Fetching today\'s Ralan patients...');
+$log->info('[QUERY] Fetching today\'s non-cancelled Ralan patients (all payers)...');
 try {
     $stmt = $pdo->query("
-        SELECT 
+        SELECT DISTINCT
             p.kd_dokter,
             p.no_rkm_medis,
             m.kd_dokter_bpjs,
@@ -150,8 +251,10 @@ try {
         FROM reg_periksa p
         LEFT JOIN maping_dokter_dpjpvclaim m ON p.kd_dokter = m.kd_dokter
         LEFT JOIN pasien ON p.no_rkm_medis = pasien.no_rkm_medis
-        WHERE p.tgl_registrasi = CURDATE() 
+        WHERE p.tgl_registrasi = CURDATE()
           AND p.status_lanjut = 'Ralan'
+          AND p.stts != 'Batal'
+        ORDER BY p.no_rkm_medis ASC
     ");
     $patients = $stmt->fetchAll();
 } catch (PDOException $e) {
@@ -159,25 +262,20 @@ try {
     exit(1);
 }
 
+if ($limitOpt !== null && count($patients) > $limitOpt) {
+    $log->info("[QUERY] Limiting results from " . count($patients) . " to {$limitOpt} patient(s) (--limit).");
+    $patients = array_slice($patients, 0, $limitOpt);
+}
+
 $totalPatients = count($patients);
 if ($totalPatients === 0) {
-    $log->info('[QUERY] No Ralan patients found for today.');
+    $log->info('[QUERY] No eligible Ralan patients found for today.');
     $log->info('[DONE] Nothing to process.');
     exit(0);
 }
-$log->info("[QUERY] Found {$totalPatients} patient(s).");
+$log->info("[QUERY] Found {$totalPatients} unique patient-doctor pair(s).");
 
-// ─── Initialize services ─────────────────────────────────────────────────
-$api = new BPJSICareApi(
-    $env['ICARE_CONS_ID'],
-    $env['ICARE_SECRET_KEY'],
-    $env['ICARE_USER_KEY'],
-    $env['ICARE_BASE_URL'],
-    $log
-);
-
-$browser = new HeadlessApproval($log, $log->getLogDir() . '/tmp');
-$cache   = new PatientCache($log->getLogDir());
+$cache = new PatientCache($log->getLogDir());
 $cache->cleanOld($retentionDays);
 
 // ─── Process each patient ─────────────────────────────────────────────────
@@ -188,86 +286,48 @@ $failCount    = 0;
 $skippedCount = 0;
 
 foreach ($patients as $idx => $patient) {
-    $num = $idx + 1;
-    $noRkm      = $patient['no_rkm_medis'] ?? '';
-    $kdDokterBpjs = $patient['kd_dokter_bpjs'] ?? '';
-    $nik        = trim($patient['nik'] ?? '');
-    $noKartu    = trim($patient['no_kartu_bpjs'] ?? '');
+    $num          = $idx + 1;
+    $noRkm        = trim((string) ($patient['no_rkm_medis'] ?? ''));
+    $kdDokterBpjs = trim((string) ($patient['kd_dokter_bpjs'] ?? ''));
+    $nik          = trim((string) ($patient['nik'] ?? ''));
+    $noKartu      = trim((string) ($patient['no_kartu_bpjs'] ?? ''));
 
-    // Determine which identifier to use: NIK (16 digit) first, fallback no_kartu
-    $param = '';
-    $paramType = '';
-    if (strlen($nik) === 16) {
-        $param = $nik;
-        $paramType = 'NIK';
-    } elseif (!empty($noKartu)) {
-        $param = $noKartu;
-        $paramType = 'No.Kartu';
-    }
+    $candidates = buildParamCandidates($noKartu, $nik);
+    $candDesc = empty($candidates)
+        ? 'NONE'
+        : implode(' -> ', array_map(fn($c) => "{$c['type']}:{$c['value']}", $candidates));
 
-    $log->info("[{$num}/{$totalPatients}] Patient: {$noRkm} | Dokter BPJS: {$kdDokterBpjs} | {$paramType}: {$param}");
+    $log->info("[{$num}/{$totalPatients}] Patient: {$noRkm} | Dokter BPJS: {$kdDokterBpjs} | Candidates: {$candDesc}");
 
-    // ── Validation checks ──
-    if (empty($kdDokterBpjs)) {
-        $log->warning("  [SKIP] No BPJS doctor mapping for kd_dokter={$patient['kd_dokter']}");
-        $failCount++;
-        continue;
-    }
-    if (empty($param)) {
-        $log->warning("  [SKIP] No valid NIK (16 digit) or No.Kartu BPJS for patient {$noRkm}");
+    if ($kdDokterBpjs === '' || !ctype_digit($kdDokterBpjs)) {
+        $log->warning("  [SKIP] Invalid/missing BPJS doctor mapping for kd_dokter={$patient['kd_dokter']} (kd_dokter_bpjs='{$kdDokterBpjs}')");
         $failCount++;
         continue;
     }
 
-    // ── Cache check ──
-    if (!$noCache && $cache->isApproved($param, $kdDokterBpjs)) {
-        $log->info("  [CACHE] Already approved today, skipping.");
-        $skippedCount++;
+    if (empty($candidates)) {
+        $log->warning("  [SKIP] No valid No.Kartu (13 digit) or NIK (16 digit) for patient {$noRkm}");
+        $failCount++;
         continue;
     }
 
-    if ($isDryRun) {
-        $log->info("  [DRY-RUN] Would process {$paramType}={$param}, dokter={$kdDokterBpjs}");
+    $outcome = processPatientFlow($api, $browser, $cache, $log, $candidates, $kdDokterBpjs, $noRkm, $noCache, $isDryRun);
+
+    if ($outcome === 'success') {
+        $successCount++;
+    } elseif ($outcome === 'skipped') {
         $skippedCount++;
         continue;
+    } else {
+        $failCount++;
     }
 
-    // ── Anti-bruteforce delay ──
-    if ($idx > 0) {
-        $delay = rand(2, 5);
-        $log->debug("  [DELAY] Sleeping {$delay}s...");
+    // Inter-patient delay only after actual network work and never after the last patient
+    if (!$isDryRun && $idx < $totalPatients - 1 && $delayMax > 0) {
+        $delay = rand($delayMin, $delayMax);
+        $log->debug("  [DELAY] Sleeping {$delay}s before next patient...");
         sleep($delay);
     }
-
-    // ── Step 1: API Validation ──
-    $log->info("  [API] Validating with BPJS wsihs...");
-    $result = $api->validate($param, (int) $kdDokterBpjs);
-
-    if (!$result['success']) {
-        $log->error("  [API] Failed: {$result['message']}");
-        $cache->mark($param, $kdDokterBpjs, 'failed', $result['message']);
-        $failCount++;
-        continue;
-    }
-
-    $log->info("  [API] Validation OK. Decrypted URL received.");
-    $log->debug("  [API] URL: {$result['url']}");
-
-    // ── Step 2: Headless Approval Flow ──
-    $log->info("  [BROWSER] Starting headless approval flow...");
-    $approval = $browser->approve($result['url']);
-
-    if ($approval['success']) {
-        $log->info("  [SUCCESS] ✓ Patient {$noRkm} approved: {$approval['message']}");
-        $cache->mark($param, $kdDokterBpjs, 'success', $approval['message']);
-        $successCount++;
-    } else {
-        $log->error("  [FAILED] ✗ Patient {$noRkm}: {$approval['message']}");
-        $cache->mark($param, $kdDokterBpjs, 'failed', $approval['message']);
-        $failCount++;
-    }
-
-    sleep(rand(15, 30));
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────
@@ -284,6 +344,106 @@ exit($failCount > 0 ? 2 : 0);
 // ═══════════════════════════════════════════════════════════════════════════
 // Helper Functions
 // ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * Build ordered identifier candidates: valid 13-digit BPJS card first, then 16-digit NIK.
+ *
+ * @return array<int, array{type: string, value: string}>
+ */
+function buildParamCandidates(string $noKartu, string $nik): array
+{
+    $candidates = [];
+    if (preg_match('/^\d{13}$/', $noKartu)) {
+        $candidates[] = ['type' => 'No.Kartu', 'value' => $noKartu];
+    }
+    if (preg_match('/^\d{16}$/', $nik)) {
+        $candidates[] = ['type' => 'NIK', 'value' => $nik];
+    }
+    return $candidates;
+}
+
+/**
+ * Execute cache check, /api/rs/validate (with candidate fallback), and HeadlessApproval.
+ *
+ * @param array<int, array{type: string, value: string}> $candidates
+ * @return string 'success'|'failed'|'skipped'
+ */
+function processPatientFlow(
+    BPJSICareApi $api,
+    HeadlessApproval $browser,
+    ?PatientCache $cache,
+    Logger $log,
+    array $candidates,
+    string $kdDokterBpjs,
+    string $noRkm,
+    bool $noCache,
+    bool $isDryRun
+): string {
+    if ($cache !== null && !$noCache) {
+        foreach ($candidates as $cand) {
+            if ($cache->isApproved($cand['value'], $kdDokterBpjs)) {
+                $log->info("  [CACHE] Already approved today via {$cand['type']}={$cand['value']}, skipping.");
+                return 'skipped';
+            }
+        }
+    }
+
+    if ($isDryRun) {
+        $primary = $candidates[0];
+        $log->info("  [DRY-RUN] Would process {$primary['type']}={$primary['value']}, dokter={$kdDokterBpjs}");
+        return 'skipped';
+    }
+
+    $lastError = 'Validation failed';
+    $validatedResult = null;
+    $usedCandidate = $candidates[0];
+
+    foreach ($candidates as $cIdx => $cand) {
+        if ($cIdx > 0) {
+            $log->info("  [API] Retrying with fallback {$cand['type']}={$cand['value']}...");
+            sleep(rand(1, 2));
+        } else {
+            $log->info("  [API] Validating {$cand['type']}={$cand['value']} with BPJS wsihs...");
+        }
+
+        $res = $api->validate($cand['value'], (int) $kdDokterBpjs);
+        if ($res['success']) {
+            $validatedResult = $res;
+            $usedCandidate = $cand;
+            break;
+        }
+
+        $lastError = $res['message'];
+        $log->warning("  [API] {$cand['type']} failed: {$lastError}");
+    }
+
+    if ($validatedResult === null) {
+        $log->error("  [API] All identifier candidates failed: {$lastError}");
+        if ($cache !== null) {
+            $cache->mark($candidates[0]['value'], $kdDokterBpjs, 'failed', $lastError);
+        }
+        return 'failed';
+    }
+
+    $log->info("  [API] Validation OK ({$usedCandidate['type']}). URL: {$validatedResult['url']}");
+    $log->info('  [BROWSER] Starting headless approval flow...');
+
+    $approval = $browser->approve($validatedResult['url']);
+
+    if ($approval['success']) {
+        $log->info("  [SUCCESS] ✓ Patient {$noRkm} ({$usedCandidate['type']}={$usedCandidate['value']}) approved: {$approval['message']}");
+        if ($cache !== null) {
+            $cache->mark($usedCandidate['value'], $kdDokterBpjs, 'success', $approval['message']);
+        }
+        return 'success';
+    }
+
+    $log->error("  [FAILED] ✗ Patient {$noRkm} ({$usedCandidate['type']}={$usedCandidate['value']}): {$approval['message']}");
+    if ($cache !== null) {
+        $cache->mark($usedCandidate['value'], $kdDokterBpjs, 'failed', $approval['message']);
+    }
+    return 'failed';
+}
 
 /**
  * Parse a .env file into an associative array.
