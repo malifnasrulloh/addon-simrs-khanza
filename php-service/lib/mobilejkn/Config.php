@@ -22,7 +22,7 @@ class MobileJknConfig
     public readonly string $baseUrl;
 
     // ─── Runtime tuning ────────────────────────────────────────────────────
-    public readonly string $syncMode; // 'realtime' or 'robot'
+    public readonly string $syncMode; // 'hybrid', 'realtime', or 'robot'
     public readonly int    $batchSize;
     public readonly int    $lookbackDays;
     public readonly bool   $includeNonJkn;
@@ -85,10 +85,10 @@ class MobileJknConfig
         }
 
         // ── Runtime tuning ──────────────────────────────────────────────
-        $rawMode = strtolower($this->get('MOBILEJKN_SYNC_MODE', 'robot'));
-        $this->syncMode           = in_array($rawMode, ['realtime', 'robot'], true) ? $rawMode : 'robot';
+        $rawMode = strtolower($this->get('MOBILEJKN_SYNC_MODE', 'hybrid'));
+        $this->syncMode           = in_array($rawMode, ['hybrid', 'realtime', 'robot'], true) ? $rawMode : 'hybrid';
         $this->batchSize          = max(1, (int) $this->get('MOBILEJKN_BATCH_SIZE', '4'));
-        $this->lookbackDays       = max(1, (int) $this->get('MOBILEJKN_LOOKBACK_DAYS', '6'));
+        $this->lookbackDays       = max(1, (int) $this->get('MOBILEJKN_LOOKBACK_DAYS', '7'));
         $this->includeNonJkn            = filter_var($this->get('MOBILEJKN_INCLUDE_NON_JKN', 'true'), FILTER_VALIDATE_BOOLEAN);
         $this->skipFarmasiNoResep       = filter_var($this->get('MOBILEJKN_SKIP_FARMASI_NO_RESEP', 'true'), FILTER_VALIDATE_BOOLEAN);
         $this->deferTaskChain           = filter_var($this->get('MOBILEJKN_DEFER_ROBOT_INFER', 'false'), FILTER_VALIDATE_BOOLEAN);

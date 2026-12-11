@@ -168,7 +168,7 @@ require_once BASE_DIR . '/lib/mobilejkn/BpjsAntreanClient.php';
 require_once BASE_DIR . '/lib/mobilejkn/QueueProcessor.php';
 
 try {
-    $db = new MobileJknDatabase($config, $log);
+    $db = new MobileJknDatabase($config, $log, $isDryRun);
 } catch (\PDOException $e) {
     $log->error("[DB] Connection failed: " . $e->getMessage());
     exit(1);

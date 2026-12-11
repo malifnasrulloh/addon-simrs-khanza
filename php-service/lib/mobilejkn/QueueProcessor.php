@@ -233,35 +233,13 @@ class QueueProcessor
                 }
             } else {
                 $this->log->warning("[BLOCK 1] {$nb}: ✗ {$code} — {$result['message']}");
-                $this->failCount++;
-
-                // Fallback Active Auto-Healing: try to send TaskID 3 to see if booking actually exists
-                $this->log->info("[BLOCK 1] {$nb}: attempting fallback TaskID 3 auto-healing...");
-                $regInfo = $this->db->fetchPatientRegInfo($b['no_rawat']);
-                $jamReg  = $regInfo['jam_reg'] ?? '08:00:00';
-                $hari    = $this->db->hariForDate($b['tanggalperiksa']);
-                $jadwal  = $this->db->fetchJadwal($hari, $b['kodedokter'], $b['kodepoli'], $jamReg);
-                $jamMulai = $jadwal['jam_mulai'] ?? '08:00:00';
-
-                $datajam = RobotInference::inferTask3($b['tanggalperiksa'], $jamReg, $jamMulai, $this->config->robotRanges);
-
-                if (!empty($datajam)) {
-                    $r = $this->sendTaskId($nb, $b['no_rawat'], '3', $datajam, 'BLOCK 1');
-                    if ($r['ok']) {
-                        // If BPJS accepted TaskID 3, it means the booking actually exists on BPJS!
-                        // Mark statuskirim = 'Sudah' and record TaskID 3 locally.
-                        try {
-                            $this->db->markBookingAsSent($nb);
-                            $this->db->insertTaskId($b['no_rawat'], '3', $datajam);
-                            $this->log->info("[BLOCK 1] {$nb}: ✓ Fallback TaskID 3 accepted. Auto-healed statuskirim=Sudah");
-                            $this->successCount++;
-                        } catch (\PDOException $e) {
-                            $this->log->error("[BLOCK 1] DB update failed for fallback {$nb}: " . $e->getMessage());
-                        }
-                    } else {
-                        $this->log->debug("[BLOCK 1] {$nb}: Fallback TaskID 3 rejected — booking likely does not exist on BPJS");
-                    }
+                if (self::isThrottledAddError($result['message'] ?? '')) {
+                    $this->failedAddThrottle[$b['no_rawat'] ?? $nb] = [
+                        'time'   => time(),
+                        'reason' => $result['message'] ?? 'Unknown error',
+                    ];
                 }
+                $this->failCount++;
             }
         }
     }
@@ -416,22 +394,18 @@ class QueueProcessor
         }
         $this->log->info("[BLOCK 3] Processing {$total} JKN patient(s)...");
 
-        // Eager Load Task States, Prescriptions, Racikan, Mutasi Berkas, Real SIMRS events, and Jadwal
+        // Eager Load Task States, Prescriptions, Racikan, SEP, Real SIMRS events, and Jadwal
         $noRawats              = array_column($patients, 'no_rawat');
-        $taskStates            = $this->db->fetchBatchTaskStates($noRawats);
-        $noResepMap            = $this->db->fetchBatchNoResep($noRawats);
-        $racikanSet            = $this->db->fetchBatchIsRacikan(array_filter(array_values($noResepMap)));
-        $mutasiBerkasMap       = $this->db->fetchBatchMutasiBerkas($noRawats);
-        $pemeriksaanRalanMap   = $this->db->fetchBatchPemeriksaanRalan($noRawats);
-        $mutasiDiterimaMap     = $this->db->fetchBatchMutasiDiterima($noRawats);
-        $mutasiKembaliMap      = $this->db->fetchBatchMutasiKembali($noRawats);
-        $resepRalanMap         = $this->db->fetchBatchResepObatRalan($noRawats);
-        $resepPenyerahanMap    = $this->db->fetchBatchResepObatPenyerahan($noRawats);
+        $batchContext          = $this->loadBatchClinicalContext($noRawats);
+        $taskStates            = $batchContext['taskStates'];
+        $noResepMap            = $batchContext['noResepMap'];
+        $racikanSet            = $batchContext['racikanSet'];
         $jadwalDict            = $this->db->fetchAllJadwal();
 
         foreach ($patients as $idx => $p) {
             $noRawat     = $p['no_rawat'];
             $kodebooking = $p['nobooking'];
+            $isJkn       = (($p['kd_pj'] ?? 'BPJ') === 'BPJ');
             $this->log->info("[BLOCK 3] ── Patient " . ($idx + 1) . "/{$total}: {$noRawat} ──");
 
             // Realign with BPJS date list if local nobooking is desynchronized or missing
@@ -462,16 +436,10 @@ class QueueProcessor
             $noResep   = $noResepMap[$noRawat] ?? '';
             $isRacikan = isset($racikanSet[$noResep]);
 
-            $realEvents = [
-                '3' => $mutasiBerkasMap[$noRawat] ?? '',
-                '4' => $pemeriksaanRalanMap[$noRawat] ?? ($mutasiDiterimaMap[$noRawat] ?? ''),
-                '5' => $mutasiKembaliMap[$noRawat] ?? '',
-                '6' => $resepRalanMap[$noRawat] ?? '',
-                '7' => $resepPenyerahanMap[$noRawat] ?? '',
-            ];
+            $realEvents = $this->buildRealEventsForPatient($noRawat, $batchContext);
 
-            // Process task chain: 1 → 2 → 3 → 4 → 5 → [farmasi] → 6 → 7
-            $this->processTaskChain($kodebooking, $noRawat, $p, $state, $jadwal, 'BLOCK 3', true, $noResep, $isRacikan, $realEvents, $existingBpjs['status'] ?? ($p['status'] ?? ''));
+            // Process task chain: 3 → 1 → 2 → 3 → 4 → 5 → [farmasi] → 6 → 7
+            $this->processTaskChain($kodebooking, $noRawat, $p, $state, $jadwal, 'BLOCK 3', $isJkn, $noResep, $isRacikan, $realEvents, $existingBpjs['status'] ?? ($p['status'] ?? ''));
         }
     }
 
@@ -506,16 +474,11 @@ class QueueProcessor
         $poliDict    = $this->db->fetchAllPoliBpjsMappings();
         $jadwalDict  = $this->db->fetchAllJadwal();
 
-        $noRawats              = array_column($patients, 'no_rawat');
-        $taskStates            = $this->db->fetchBatchTaskStates($noRawats);
-        $noResepMap            = $this->db->fetchBatchNoResep($noRawats);
-        $racikanSet            = $this->db->fetchBatchIsRacikan(array_filter(array_values($noResepMap)));
-        $mutasiBerkasMap       = $this->db->fetchBatchMutasiBerkas($noRawats);
-        $pemeriksaanRalanMap   = $this->db->fetchBatchPemeriksaanRalan($noRawats);
-        $mutasiDiterimaMap     = $this->db->fetchBatchMutasiDiterima($noRawats);
-        $mutasiKembaliMap      = $this->db->fetchBatchMutasiKembali($noRawats);
-        $resepRalanMap         = $this->db->fetchBatchResepObatRalan($noRawats);
-        $resepPenyerahanMap    = $this->db->fetchBatchResepObatPenyerahan($noRawats);
+        $noRawats     = array_column($patients, 'no_rawat');
+        $batchContext = $this->loadBatchClinicalContext($noRawats);
+        $taskStates   = $batchContext['taskStates'];
+        $noResepMap   = $batchContext['noResepMap'];
+        $racikanSet   = $batchContext['racikanSet'];
 
         foreach ($patients as $idx => $p) {
             $noRawat     = $p['no_rawat'];
@@ -602,44 +565,51 @@ class QueueProcessor
                     } else {
                         // Check if error is due to SEP already issued externally
                         if (self::isSepExternalError($addResult['message'] ?? '')) {
-                            $this->log->warning("[BLOCK 4] {$noRawat}: [SKIP-SEP-EXT] SEP External Exist ({$addCode}) — {$addResult['message']}");
-                            $this->db->markBookingAsFailed($p, $kodebooking, $nomorRef);
-                            $this->failCount++;
-                            continue;
-                        }
-
-                        // Layer 2: Regex extraction from error message (e.g. "sudah digunakan pada kode booking X")
-                        $recoveredKb = $this->extractKodebookingFromError($addResult['message'] ?? '');
-                        if (!empty($recoveredKb)) {
-                            $this->log->info("[BLOCK 4] {$noRawat}: recovered existing BPJS booking {$recoveredKb} from rejection message. Saving to DB.");
-                            $this->db->saveToReferensiMobileJkn($p, $recoveredKb, $nomorRef);
-                            $kodebooking = $recoveredKb;
-                            $this->successCount++;
-                        } else {
-                            $errMsg = $addResult['message'] ?? 'Unknown error';
-                            if (self::isThrottledAddError($errMsg)) {
-                                $this->failedAddThrottle[$noRawat] = [
-                                    'time' => time(),
-                                    'reason' => $errMsg
-                                ];
-                                $this->log->warning("[BLOCK 4] {$noRawat}: [THROTTLED-HFIS] {$errMsg} — throttling retries for 30 minutes");
+                            if ($this->recoverExternalSepBooking($p, $kodebooking, $nomorRef, 'BLOCK 4')) {
+                                $this->successCount++;
+                            } else {
+                                $this->log->warning("[BLOCK 4] {$noRawat}: [SKIP-SEP-EXT] SEP External Exist ({$addCode}) — {$addResult['message']}");
+                                $this->db->markBookingAsFailed($p, $kodebooking, $nomorRef);
+                                $this->failCount++;
+                                continue;
                             }
-                            $this->log->warning("[BLOCK 4] {$noRawat}: ✗ /antrean/add failed ({$addCode}) — {$errMsg}");
-                            $this->db->deleteReferensiMobileJkn($noRawat, $kodebooking);
-                            $this->failCount++;
-                            continue; // Skip task chain because booking was not accepted on BPJS
+                        } else {
+                            // Layer 2: Regex extraction from error message (e.g. "sudah digunakan pada kode booking X")
+                            $recoveredKb = $this->extractKodebookingFromError($addResult['message'] ?? '');
+                            if (!empty($recoveredKb)) {
+                                $this->log->info("[BLOCK 4] {$noRawat}: recovered existing BPJS booking {$recoveredKb} from rejection message. Saving to DB.");
+                                $this->db->saveToReferensiMobileJkn($p, $recoveredKb, $nomorRef);
+                                $kodebooking = $recoveredKb;
+                                $this->successCount++;
+                            } else {
+                                $errMsg = $addResult['message'] ?? 'Unknown error';
+                                if (self::isThrottledAddError($errMsg)) {
+                                    $this->failedAddThrottle[$noRawat] = [
+                                        'time' => time(),
+                                        'reason' => $errMsg
+                                    ];
+                                    $this->log->warning("[BLOCK 4] {$noRawat}: [THROTTLED-HFIS] {$errMsg} — throttling retries for 30 minutes");
+                                }
+                                $this->log->warning("[BLOCK 4] {$noRawat}: ✗ /antrean/add failed ({$addCode}) — {$errMsg}");
+                                $this->db->deleteReferensiMobileJkn($noRawat, $kodebooking);
+                                $this->failCount++;
+                                continue; // Skip task chain because booking was not accepted on BPJS
+                            }
                         }
                     }
                 }
             }
 
-            $realEvents = [
-                '3' => $mutasiBerkasMap[$noRawat] ?? '',
-                '4' => $pemeriksaanRalanMap[$noRawat] ?? ($mutasiDiterimaMap[$noRawat] ?? ''),
-                '5' => $mutasiKembaliMap[$noRawat] ?? '',
-                '6' => $resepRalanMap[$noRawat] ?? '',
-                '7' => $resepPenyerahanMap[$noRawat] ?? '',
-            ];
+            // Refresh validasi/status from DB when newly saved or recovered
+            if (empty($p['validasi'])) {
+                $savedRef = $this->db->fetchBookingByNoRawat($noRawat, $p['no_rkm_medis'] ?? '');
+                if ($savedRef) {
+                    $p['validasi'] = $savedRef['validasi'] ?? '';
+                    $p['status']   = $savedRef['status'] ?? ($p['status'] ?? '');
+                }
+            }
+
+            $realEvents = $this->buildRealEventsForPatient($noRawat, $batchContext);
 
             // Directly run the task chain
             $this->processTaskChain($kodebooking, $noRawat, $p, $state, $jadwal, 'BLOCK 4', $isJkn, $noResep, $isRacikan, $realEvents, $existingBpjs['status'] ?? '');
@@ -785,13 +755,118 @@ class QueueProcessor
     }
 
     /**
-     * Process task chain 3→4→5→[farmasi]→6→7→[99] for a single patient.
+     * Resolve Task 3 anchor timestamp in hybrid mode.
+     * - JKN (BPJ): requires printed SEP (hasSep=true) AND valid check-in timestamp (referensi_mobilejkn_bpjs.validasi).
+     * - Non-JKN: uses reg_periksa tgl_registrasi + jam_reg.
+     */
+    public static function resolveHybridTask3Anchor(array $patient, bool $isJkn, bool $hasSep): ?string
+    {
+        if ($isJkn) {
+            if (!$hasSep) {
+                return null;
+            }
+            $validasi = trim((string) ($patient['validasi'] ?? ''));
+            if ($validasi === '' || str_starts_with($validasi, '0000')) {
+                return null;
+            }
+            return substr($validasi, 0, 19);
+        }
+
+        $tgl = trim((string) (!empty($patient['tanggalperiksa']) ? $patient['tanggalperiksa'] : ($patient['tgl_registrasi'] ?? '')));
+        if ($tgl === '' || str_starts_with($tgl, '0000')) {
+            return null;
+        }
+        $jamReg = substr((string) ($patient['jam_reg'] ?? '08:00:00'), 0, 8);
+        return "{$tgl} {$jamReg}";
+    }
+
+    /**
+     * Check whether a visit has clinical/service evidence to justify end-of-day backfill after clinic closes.
+     */
+    public static function hasServiceEvidence(
+        bool   $isJkn,
+        bool   $hasSep,
+        string $stts,
+        bool   $hasPemeriksaan,
+        bool   $hasResep
+    ): bool {
+        $clinicalDone = ($stts === 'Sudah') || $hasPemeriksaan || $hasResep;
+        if ($isJkn) {
+            return $hasSep && $clinicalDone;
+        }
+        return $clinicalDone;
+    }
+
+    /**
+     * Load batch clinical/SEP/pharmacy context for a list of no_rawat (zero mutasi_berkas dependency).
+     */
+    private function loadBatchClinicalContext(array $noRawats): array
+    {
+        $noResepMap = $this->db->fetchBatchNoResep($noRawats);
+        return [
+            'taskStates'          => $this->db->fetchBatchTaskStates($noRawats),
+            'noResepMap'          => $noResepMap,
+            'racikanSet'          => $this->db->fetchBatchIsRacikan(array_filter(array_values($noResepMap))),
+            'sepMap'              => $this->db->fetchBatchSep($noRawats),
+            'pemeriksaanRangeMap' => $this->db->fetchBatchPemeriksaanRalanRange($noRawats),
+            'resepRalanMap'       => $this->db->fetchBatchResepObatRalan($noRawats),
+            'resepPenyerahanMap'  => $this->db->fetchBatchResepObatPenyerahan($noRawats),
+        ];
+    }
+
+    /**
+     * Build per-patient realEvents array from pre-loaded batch context.
+     */
+    private function buildRealEventsForPatient(string $noRawat, array $batchContext): array
+    {
+        $pemRange = $batchContext['pemeriksaanRangeMap'][$noRawat] ?? null;
+        return [
+            'has_sep' => isset($batchContext['sepMap'][$noRawat]),
+            '4'       => $pemRange['first'] ?? '',
+            '4_last'  => $pemRange['last'] ?? '',
+            '6'       => $batchContext['resepRalanMap'][$noRawat] ?? '',
+            '7'       => $batchContext['resepPenyerahanMap'][$noRawat] ?? '',
+        ];
+    }
+
+    /**
+     * When /antrean/add fails with external SEP error, re-verify BPJS to avoid falsely marking an active booking as 'Gagal'.
+     */
+    private function recoverExternalSepBooking(array $p, string &$kodebooking, string $nomorRef, string $label): bool
+    {
+        $noRawat = $p['no_rawat'] ?? '';
+        $existingBpjs = $this->findMatchingBpjsBooking($p, $nomorRef);
+        if ($existingBpjs && !empty($existingBpjs['kodebooking'])) {
+            $bpjsKb = (string) $existingBpjs['kodebooking'];
+            $this->log->info("[{$label}] {$noRawat}: SEP external error recovered — active BPJS booking {$bpjsKb} found in date list");
+            $this->db->saveToReferensiMobileJkn($p, $bpjsKb, $nomorRef);
+            $this->db->recoverBookingStatus($bpjsKb, 'Checkin');
+            $kodebooking = $bpjsKb;
+            return true;
+        }
+
+        // Secondary check: probe getListTask directly by candidate kodebooking / no_rawat
+        foreach (array_unique(array_filter([$kodebooking, $noRawat])) as $candKb) {
+            $listRes = $this->api->getListTask($candKb);
+            if (!empty($listRes['success']) && !empty($listRes['data'])) {
+                $this->log->info("[{$label}] {$noRawat}: SEP external error recovered — existing BPJS tasks found under {$candKb}");
+                $this->db->saveToReferensiMobileJkn($p, $candKb, $nomorRef);
+                $this->db->recoverBookingStatus($candKb, 'Checkin');
+                $kodebooking = $candKb;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Process task chain 3→1→2→3→4→5→[farmasi]→6→7→[99] for a single patient.
      *
-     * Strategy per task: use real DB data first (Fix #1) → if missing, try robot inference.
-     * Cancellations ONLY from explicit sources (Fix #2).
-     *
-     * @param string $realTask3 Real Task 3 timestamp from mutasi_berkas.dikirim, or '' if unavailable (Fix #1)
-     * @param bool   $isRacikan Pre-loaded racikan status (Fix #5)
+     * Modes:
+     *  - hybrid (default): strict sequential real events during clinic hours; evidence-guarded backfill after grace period.
+     *  - realtime: strict SIMRS events only (with grace-period fallback for pharmacy).
+     *  - robot: legacy Gaussian inference.
      */
     private function processTaskChain(
         string $kodebooking,
@@ -806,9 +881,21 @@ class QueueProcessor
         array  $realEvents = [],
         string $bpjsStatus = ''
     ): void {
-        $jamMulai   = $jadwal['jam_mulai'] ?? '08:00:00';
-        $jamSelesai = $jadwal['jam_selesai'] ?? '14:00:00';
-        $isRealtime = ($this->config->syncMode === 'realtime');
+        $jamMulai    = $jadwal['jam_mulai'] ?? '08:00:00';
+        $jamSelesai  = $jadwal['jam_selesai'] ?? '14:00:00';
+        $bookingDate = !empty($patient['tanggalperiksa']) ? $patient['tanggalperiksa'] : $patient['tgl_registrasi'];
+        $syncMode    = $this->config->syncMode;
+        $isHybrid    = ($syncMode === 'hybrid');
+        $isRealtime  = ($syncMode === 'realtime');
+        $hasSep      = !empty($realEvents['has_sep']);
+        $pastGrace   = self::isPastGracePeriod($bookingDate, $jamSelesai);
+        $hasEvidence = self::hasServiceEvidence(
+            $isJkn,
+            $hasSep,
+            (string) ($patient['stts'] ?? ''),
+            !empty($realEvents['4']),
+            !empty($noResep)
+        );
 
         // Early abort if patient registration is marked as Batal
         if (($patient['stts'] ?? '') === 'Batal') {
@@ -840,10 +927,6 @@ class QueueProcessor
         }
 
         // Smart-Bypass Caching: check if patient's active milestones are already fully completed locally
-        // Task 2 can only be considered Bypass if Task 1 was never sent (Mobile JKN direct check-in without admisi)
-        if (($state['3'] ?? '') === 'Sudah' && empty($state['2']) && empty($state['1'])) {
-            $state['2'] = 'Bypass';
-        }
         $t2Done = ($state['2'] === 'Sudah' || $state['2'] === 'Bypass');
         $isCompleted = ($state['1'] === 'Sudah' && $t2Done && $state['3'] === 'Sudah' && $state['4'] === 'Sudah' && $state['5'] === 'Sudah');
         if ($isCompleted) {
@@ -861,13 +944,15 @@ class QueueProcessor
         // Bidirectional auto-healing: only sync/double-check BPJS API if patient is NOT fully completed locally and not cancelled
         $bpjsTasks = [];
         if (!$isCompleted && ($state['99'] ?? '') === '') {
-            $bpjsTasks = $this->syncTaskStateFromBpjs($kodebooking, $noRawat, $state, $label);
+            $bpjsTasks = $this->syncTaskStateFromBpjs($kodebooking, $noRawat, $state, $label, $bpjsStatus, $noResep);
         } else {
             $this->log->debug("[{$label}] {$noRawat}: patient is already completed locally or cancelled — skipping BPJS getlisttask verification");
         }
 
         // Terminal Guard: If patient is already completed (Task 7 completed or Task 5 completed without pharmacy) or cancelled, halt chain
-        $isFinished = (($state['7'] ?? '') === 'Sudah') || (($state['5'] ?? '') === 'Sudah' && empty($noResep) && $this->config->skipFarmasiNoResep);
+        $isFinished = (($state['7'] ?? '') === 'Sudah')
+            || (($state['5'] ?? '') === 'Sudah' && empty($noResep) && $this->config->skipFarmasiNoResep)
+            || ($bpjsStatus === 'Selesai dilayani');
         if ($isFinished || ($state['99'] ?? '') !== '') {
             $this->log->debug("[{$label}] {$noRawat}: patient task chain is already completed/finalized — skipping further task chain processing");
             return;
@@ -881,24 +966,36 @@ class QueueProcessor
         }
 
         // ── Resolve Task 3 timestamp first as anchor for preceding tasks (Task 1 & 2) ──
-        // Chain Rule: 3-1-2-3-4-5-if prescription exists-6-7
-        // Gating: Do not send Tasks 1 & 2 until Task 3 (check-in / arrival) is known/available
+        // Chain Rule: 3->1->2->3->4->5->(if prescription exists->6->7)
         $waktu3Str = $state['waktu_3'] ?? '';
         if (empty($waktu3Str)) {
-            if (!$isRealtime) {
-                // Pure Robot Mode: always compute Task 3 via RobotInference
+            if ($isHybrid) {
+                $anchor3 = self::resolveHybridTask3Anchor($patient, $isJkn, $hasSep);
+                if ($anchor3 === null) {
+                    $this->log->debug("[{$label}] {$noRawat} TaskID 3: waiting for " . ($isJkn ? 'SEP + check-in validasi' : 'registration timestamp') . " — pausing task chain");
+                    return;
+                }
+                $waktu3Str = $anchor3;
+            } elseif (!$isRealtime) {
+                // Pure Robot Mode
                 $waktu3Str = RobotInference::inferTask3($patient['tgl_registrasi'], $patient['jam_reg'] ?? '08:00:00', $jamMulai, $this->config->robotRanges);
             } else {
                 $real3 = $realEvents['3'] ?? '';
                 if (!empty($real3)) {
                     $waktu3Str = $real3;
                 } else {
-                    // Realtime Mode: patient has not checked in yet — pause chain before sending Tasks 1 & 2
-                    $this->log->debug("[{$label}] {$noRawat} TaskID 3: patient has not checked in (waiting for digital/physical check-in or SEP) — pausing task chain");
+                    $this->log->debug("[{$label}] {$noRawat} TaskID 3: patient has not checked in — pausing task chain");
                     return;
                 }
             }
         }
+
+        if (strtotime($waktu3Str) > time()) {
+            $this->log->debug("[{$label}] {$noRawat} TaskID 3: anchor {$waktu3Str} is in the future — pausing task chain");
+            return;
+        }
+
+        $needResendTask3 = false;
 
         // ── Task 1: pendaftaran antrean ───────────────────────────────────
         if (($state['99'] ?? '') === '' && $state['1'] === '') {
@@ -909,6 +1006,9 @@ class QueueProcessor
                     $state['1'] = 'Sudah';
                     $state['waktu_1'] = $waktu1Str;
                     $bpjsTasks['1'] = true;
+                    if (($state['3'] ?? '') === 'Sudah') {
+                        $needResendTask3 = true;
+                    }
                 } else {
                     $this->log->warning("[{$label}] {$noRawat} TaskID 1 failed ({$r1['reason']}) — halting task chain for this patient");
                     return;
@@ -918,35 +1018,45 @@ class QueueProcessor
 
         // ── Task 2: pendaftaran dilayani ──────────────────────────────────
         if (($state['99'] ?? '') === '' && ($state['2'] ?? '') === '') {
-            // Guard: If Task 3 is already completed and Task 1 was never sent, Task 2 is bypassed (Mobile JKN direct check-in)
-            if (($state['3'] ?? '') === 'Sudah' && empty($state['1'])) {
-                $state['2'] = 'Bypass';
-            } elseif ($state['1'] !== 'Sudah') {
+            if ($state['1'] !== 'Sudah') {
                 $this->log->debug("[{$label}] {$noRawat} TaskID 2: Task 1 is not completed — pausing task chain");
                 return;
-            } else {
-                $waktu2Str = RobotInference::inferPrecedingTask('2', $waktu3Str, $this->config->robotRanges);
-                // Monotonicity Gate: Ensure T1 < T2
-                $t1Ts = strtotime($state['waktu_1'] ?? '');
-                if ($t1Ts !== false && strtotime($waktu2Str) <= $t1Ts) {
-                    $waktu2Str = date('Y-m-d H:i:s', $t1Ts + 180); // 3 minutes after Task 1
-                }
+            }
+            $waktu2Str = RobotInference::inferPrecedingTask('2', $waktu3Str, $this->config->robotRanges);
+            // Monotonicity Gate: Ensure T1 < T2 < T3
+            $t1Ts = strtotime($state['waktu_1'] ?? '');
+            $t3TsAnchor = strtotime($waktu3Str);
+            if ($t1Ts !== false && strtotime($waktu2Str) <= $t1Ts) {
+                $waktu2Str = date('Y-m-d H:i:s', $t1Ts + 180);
+            }
+            if ($t3TsAnchor !== false && strtotime($waktu2Str) >= $t3TsAnchor && $t1Ts !== false) {
+                $midTs = $t1Ts + (int) max(60, floor(($t3TsAnchor - $t1Ts) / 2));
+                $waktu2Str = date('Y-m-d H:i:s', min($midTs, $t3TsAnchor - 60));
+            }
 
-                if (!empty($waktu2Str) && strtotime($waktu2Str) <= time()) {
-                    $r2 = $this->sendTaskId($kodebooking, $noRawat, '2', $waktu2Str, $label, $jenisresep);
-                    if ($r2['ok']) {
-                        $state['2'] = 'Sudah';
-                        $state['waktu_2'] = $waktu2Str;
-                        $bpjsTasks['2'] = true;
-                    } elseif (($r2['reason'] ?? '') === 'task2_not_valid') {
-                        $this->log->info("[{$label}] {$noRawat} TaskID 2: not applicable for this booking (Mobile JKN direct check-in) — bypassing to Task 3");
-                        $state['2'] = 'Bypass';
-                    } else {
-                        $this->log->warning("[{$label}] {$noRawat} TaskID 2 failed ({$r2['reason']}) — halting task chain for this patient");
-                        return;
+            if (!empty($waktu2Str) && strtotime($waktu2Str) <= time()) {
+                $r2 = $this->sendTaskId($kodebooking, $noRawat, '2', $waktu2Str, $label, $jenisresep);
+                if ($r2['ok']) {
+                    $state['2'] = 'Sudah';
+                    $state['waktu_2'] = $waktu2Str;
+                    $bpjsTasks['2'] = true;
+                    if (($state['3'] ?? '') === 'Sudah') {
+                        $needResendTask3 = true;
                     }
+                } elseif (($r2['reason'] ?? '') === 'task2_not_valid') {
+                    $this->log->info("[{$label}] {$noRawat} TaskID 2: not applicable for this booking (Mobile JKN direct check-in) — bypassing to Task 3");
+                    $state['2'] = 'Bypass';
+                } else {
+                    $this->log->warning("[{$label}] {$noRawat} TaskID 2 failed ({$r2['reason']}) — halting task chain for this patient");
+                    return;
                 }
             }
+        }
+
+        // If Task 1 & 2 were backfilled after Task 3 was already sent, re-send Task 3 to keep BPJS state at 3 (3->1->2->3)
+        if ($needResendTask3 && ($state['3'] ?? '') === 'Sudah' && !empty($waktu3Str) && strtotime($waktu3Str) <= time()) {
+            $this->log->info("[{$label}] {$noRawat} TaskID 3: re-sending after Task 1/2 backfill to complete 3->1->2->3 sequence");
+            $this->sendTaskId($kodebooking, $noRawat, '3', $waktu3Str, $label, $jenisresep, true);
         }
 
         // ── Task 3: mulai tunggu poli ─────────────────────────────────────
@@ -1120,21 +1230,30 @@ class QueueProcessor
             }
 
             $prevWaktu = $state['waktu_3'] ?? '';
-            $openTime  = $patient['tgl_registrasi'] . ' ' . $jamMulai;
-            if (strtotime($prevWaktu) < strtotime($openTime)) {
-                $prevWaktu = $openTime;
-            }
-
-            if (!$isRealtime) {
-                // Pure Robot Mode
-                $waktu4Str = RobotInference::infer('4', $prevWaktu, false, $this->config->robotRanges);
+            if ($isHybrid) {
+                $waktu4Str = $realEvents['4'] ?? '';
+                if (empty($waktu4Str)) {
+                    if ($pastGrace && $hasEvidence) {
+                        $waktu4Str = RobotInference::infer('4', $prevWaktu, false, $this->config->robotRanges);
+                        if (!empty($waktu4Str)) {
+                            $this->log->info("[{$label}] {$noRawat} TaskID 4: past grace period with evidence — auto-inferred ({$waktu4Str})");
+                        }
+                    } else {
+                        $this->log->debug("[{$label}] {$noRawat} TaskID 4: waiting for pemeriksaan_ralan" . ($pastGrace ? ' (no service evidence)' : ''));
+                        return;
+                    }
+                }
+            } elseif (!$isRealtime) {
+                $openTime = $patient['tgl_registrasi'] . ' ' . $jamMulai;
+                $inferBase = (strtotime($prevWaktu) < strtotime($openTime)) ? $openTime : $prevWaktu;
+                $waktu4Str = RobotInference::infer('4', $inferBase, false, $this->config->robotRanges);
             } else {
                 // Realtime Mode: strictly from real SIMRS tables
                 $waktu4Str = $realEvents['4'] ?? '';
             }
 
             if (!empty($waktu4Str)) {
-                $targetDate = $patient['tgl_registrasi'];
+                $targetDate = $bookingDate;
                 if (date('Y-m-d', strtotime($waktu4Str)) !== $targetDate) {
                     $timePart  = date('H:i:s', strtotime($waktu4Str));
                     $waktu4Str = "{$targetDate} {$timePart}";
@@ -1185,7 +1304,35 @@ class QueueProcessor
 
             $prevWaktu = $state['waktu_4'] ?? '';
 
-            if (!$isRealtime) {
+            if ($isHybrid) {
+                $sttsSudah = (($patient['stts'] ?? '') === 'Sudah');
+                if ($sttsSudah) {
+                    $resepTs = !empty($realEvents['6']) ? strtotime($realEvents['6']) : false;
+                    $t4Ts    = strtotime($prevWaktu);
+                    if ($bookingDate === date('Y-m-d') && ($resepTs === false || time() < $resepTs)) {
+                        $waktu5Str = date('Y-m-d H:i:s');
+                    } else {
+                        $lastPem = $realEvents['4_last'] ?? '';
+                        if (!empty($lastPem) && $t4Ts !== false && strtotime($lastPem) > $t4Ts) {
+                            $waktu5Str = $lastPem;
+                        } else {
+                            $waktu5Str = RobotInference::infer('5', $prevWaktu, false, $this->config->robotRanges);
+                        }
+                        if ($resepTs !== false && !empty($waktu5Str) && strtotime($waktu5Str) >= $resepTs && $t4Ts !== false) {
+                            $mid = $t4Ts + (int) max(60, floor(($resepTs - $t4Ts) / 2));
+                            $waktu5Str = date('Y-m-d H:i:s', min($mid, $resepTs - 60));
+                        }
+                    }
+                } elseif ($pastGrace && $hasEvidence) {
+                    $waktu5Str = RobotInference::infer('5', $prevWaktu, false, $this->config->robotRanges);
+                    if (!empty($waktu5Str)) {
+                        $this->log->info("[{$label}] {$noRawat} TaskID 5: past grace period with evidence — auto-inferred ({$waktu5Str})");
+                    }
+                } else {
+                    $this->log->debug("[{$label}] {$noRawat} TaskID 5: waiting for reg_periksa.stts='Sudah'");
+                    return;
+                }
+            } elseif (!$isRealtime) {
                 // Pure Robot Mode
                 $waktu5Str = RobotInference::infer('5', $prevWaktu, false, $this->config->robotRanges);
             } else {
@@ -1197,7 +1344,7 @@ class QueueProcessor
             }
 
             if (!empty($waktu5Str)) {
-                $targetDate = $patient['tgl_registrasi'];
+                $targetDate = $bookingDate;
                 if (date('Y-m-d', strtotime($waktu5Str)) !== $targetDate) {
                     $timePart  = date('H:i:s', strtotime($waktu5Str));
                     $waktu5Str = "{$targetDate} {$timePart}";
@@ -1258,20 +1405,20 @@ class QueueProcessor
             } else {
                 $prevWaktu = $state['waktu_5'] ?? '';
 
-                if (!$isRealtime) {
+                if (!$isHybrid && !$isRealtime) {
                     // Pure Robot Mode
                     $waktu6Str = RobotInference::infer('6', $prevWaktu, $isRacikan, $this->config->robotRanges);
                 } else {
-                    // Realtime Mode: strictly from real SIMRS tables first, fallback to inference if past grace period
+                    // Hybrid / Realtime Mode: strictly from real SIMRS tables first, fallback to inference if past grace period
                     $waktu6Str = $realEvents['6'] ?? '';
-                    if (empty($waktu6Str) && self::isPastGracePeriod($patient['tgl_registrasi'], $jamSelesai)) {
+                    if (empty($waktu6Str) && $pastGrace) {
                         $waktu6Str = RobotInference::infer('6', $prevWaktu, $isRacikan, $this->config->robotRanges);
                         $this->log->info("[{$label}] {$noRawat} TaskID 6: clinic closed > 1h / past date — auto-inferred Task 6 ({$waktu6Str})");
                     }
                 }
 
                 if (!empty($waktu6Str)) {
-                    $targetDate = $patient['tgl_registrasi'];
+                    $targetDate = $bookingDate;
                     if (date('Y-m-d', strtotime($waktu6Str)) !== $targetDate) {
                         $timePart  = date('H:i:s', strtotime($waktu6Str));
                         $waktu6Str = "{$targetDate} {$timePart}";
@@ -1327,20 +1474,20 @@ class QueueProcessor
 
             $prevWaktu = $state['waktu_6'] ?? '';
 
-            if (!$isRealtime) {
+            if (!$isHybrid && !$isRealtime) {
                 // Pure Robot Mode
                 $waktu7Str = RobotInference::infer('7', $prevWaktu, $isRacikan, $this->config->robotRanges);
             } else {
-                // Realtime Mode: strictly from real SIMRS tables first, fallback to inference if past grace period
+                // Hybrid / Realtime Mode: strictly from real SIMRS tables first, fallback to inference if past grace period
                 $waktu7Str = $realEvents['7'] ?? '';
-                if (empty($waktu7Str) && self::isPastGracePeriod($patient['tgl_registrasi'], $jamSelesai)) {
+                if (empty($waktu7Str) && $pastGrace) {
                     $waktu7Str = RobotInference::infer('7', $prevWaktu, $isRacikan, $this->config->robotRanges);
                     $this->log->info("[{$label}] {$noRawat} TaskID 7: clinic closed > 1h / past date — auto-inferred Task 7 ({$waktu7Str})");
                 }
             }
 
             if (!empty($waktu7Str)) {
-                $targetDate = $patient['tgl_registrasi'];
+                $targetDate = $bookingDate;
                 if (date('Y-m-d', strtotime($waktu7Str)) !== $targetDate) {
                     $timePart  = date('H:i:s', strtotime($waktu7Str));
                     $waktu7Str = "{$targetDate} {$timePart}";
@@ -1430,7 +1577,15 @@ class QueueProcessor
         $jamMulai  = $jadwal['jam_mulai'] ?? '08:00:00';
         $waktu3Str = $state['waktu_3'] ?? '';
         if (empty($waktu3Str)) {
-            $waktu3Str = RobotInference::inferTask3($patient['tgl_registrasi'], $patient['jam_reg'] ?? '08:00:00', $jamMulai, $this->config->robotRanges);
+            if ($this->config->syncMode === 'hybrid') {
+                $hasSep = !empty($this->db->fetchBatchSep([$noRawat])[$noRawat]);
+                $waktu3Str = self::resolveHybridTask3Anchor($patient, $isJkn, $hasSep) ?? '';
+            } else {
+                $waktu3Str = RobotInference::inferTask3($patient['tgl_registrasi'], $patient['jam_reg'] ?? '08:00:00', $jamMulai, $this->config->robotRanges);
+            }
+        }
+        if (empty($waktu3Str) || strtotime($waktu3Str) > time()) {
+            return false;
         }
 
         // 1. Heal Task 1 if needed
@@ -1630,6 +1785,13 @@ class QueueProcessor
             return ['ok' => false, 'reason' => 'cancelled_on_bpjs'];
         }
 
+        // Detect explicit BPJS timestamp date/order rejections before generic 'tidak valid' check
+        if (str_contains($msgLower, 'waktu tidak valid') || str_contains($msgLower, 'tanggal pelayanan')) {
+            $this->log->warning("[{$label}] {$noRawat} TaskID {$taskId}: ✗ {$code} — {$msg} (rolled back, reason=invalid_waktu)");
+            $this->failCount++;
+            return ['ok' => false, 'reason' => 'invalid_waktu', 'missing_taskid' => null, 'message' => $msg];
+        }
+
         // 1. Detect BPJS rejections due to missing preceding tasks or invalid task state FIRST.
         // MUST evaluate before auto-heal so that rejection messages such as:
         // "TaskId=4 tidak valid / TaskId sebelumnya belum terkirim"
@@ -1749,7 +1911,7 @@ class QueueProcessor
      * This handles cases where tasks were already sent to BPJS by other apps/portals,
      * but are missing in the local referensi_mobilejkn_bpjs_taskid table.
      */
-    private function syncTaskStateFromBpjs(string $kodebooking, string $noRawat, array &$state, string $label): array
+    private function syncTaskStateFromBpjs(string $kodebooking, string $noRawat, array &$state, string $label, string $bpjsStatus = '', string $noResep = ''): array
     {
         $res  = $this->api->getListTask($kodebooking);
         $code = (string) ($res['code'] ?? '');
@@ -1814,7 +1976,10 @@ class QueueProcessor
 
         // Terminal Guard: If BPJS already reached Task 7, synchronize all preceding milestones locally
         // and never prune local tasks. BPJS permanently blocks inserting older tasks once Task 7 is registered.
-        $bpjsHasTerminal = isset($bpjsTasks['7']) || isset($bpjsTasks['99']);
+        $bpjsHasTerminal = isset($bpjsTasks['7'])
+            || isset($bpjsTasks['99'])
+            || ($bpjsStatus === 'Selesai dilayani')
+            || (isset($bpjsTasks['5']) && empty($noResep) && $this->config->skipFarmasiNoResep);
         if (isset($bpjsTasks['7'])) {
             $rawWaktu7 = $bpjsTasks['7']['wakturs'] ?? ($bpjsTasks['7']['waktu'] ?? '');
             $baseTs = 0;
@@ -1994,16 +2159,11 @@ class QueueProcessor
         $poliDict    = $this->db->fetchAllPoliBpjsMappings();
         $jadwalDict  = $this->db->fetchAllJadwal();
 
-        $noRawats              = array_column($patients, 'no_rawat');
-        $taskStates            = $this->db->fetchBatchTaskStates($noRawats);
-        $noResepMap            = $this->db->fetchBatchNoResep($noRawats);
-        $racikanSet            = $this->db->fetchBatchIsRacikan(array_filter(array_values($noResepMap)));
-        $mutasiBerkasMap       = $this->db->fetchBatchMutasiBerkas($noRawats);
-        $pemeriksaanRalanMap   = $this->db->fetchBatchPemeriksaanRalan($noRawats);
-        $mutasiDiterimaMap     = $this->db->fetchBatchMutasiDiterima($noRawats);
-        $mutasiKembaliMap      = $this->db->fetchBatchMutasiKembali($noRawats);
-        $resepRalanMap         = $this->db->fetchBatchResepObatRalan($noRawats);
-        $resepPenyerahanMap    = $this->db->fetchBatchResepObatPenyerahan($noRawats);
+        $noRawats     = array_column($patients, 'no_rawat');
+        $batchContext = $this->loadBatchClinicalContext($noRawats);
+        $taskStates   = $batchContext['taskStates'];
+        $noResepMap   = $batchContext['noResepMap'];
+        $racikanSet   = $batchContext['racikanSet'];
 
         foreach ($patients as $idx => $p) {
             $noRawat     = $p['no_rawat'];
@@ -2081,44 +2241,50 @@ class QueueProcessor
                     } else {
                         // Check if error is due to SEP already issued externally
                         if (self::isSepExternalError($addResult['message'] ?? '')) {
-                            $this->log->warning("[BLOCK 5] {$noRawat}: [SKIP-SEP-EXT] SEP External Exist ({$addCode}) — {$addResult['message']}");
-                            $this->db->markBookingAsFailed($p, $kodebooking, $nomorRef);
-                            $this->failCount++;
-                            continue;
-                        }
-
-                        // Layer 2: Regex extraction from error message
-                        $recoveredKb = $this->extractKodebookingFromError($addResult['message'] ?? '');
-                        if (!empty($recoveredKb)) {
-                            $this->log->info("[BLOCK 5] {$noRawat}: recovered existing BPJS booking {$recoveredKb} from rejection message. Saving to DB.");
-                            $this->db->saveToReferensiMobileJkn($p, $recoveredKb, $nomorRef);
-                            $kodebooking = $recoveredKb;
-                            $this->successCount++;
-                        } else {
-                            $errMsg = $addResult['message'] ?? 'Unknown error';
-                            if (self::isThrottledAddError($errMsg)) {
-                                $this->failedAddThrottle[$noRawat] = [
-                                    'time' => time(),
-                                    'reason' => $errMsg
-                                ];
-                                $this->log->warning("[BLOCK 5] {$noRawat}: [THROTTLED-HFIS] {$errMsg} — throttling retries for 30 minutes");
+                            if ($this->recoverExternalSepBooking($p, $kodebooking, $nomorRef, 'BLOCK 5')) {
+                                $this->successCount++;
+                            } else {
+                                $this->log->warning("[BLOCK 5] {$noRawat}: [SKIP-SEP-EXT] SEP External Exist ({$addCode}) — {$addResult['message']}");
+                                $this->db->markBookingAsFailed($p, $kodebooking, $nomorRef);
+                                $this->failCount++;
+                                continue;
                             }
-                            $this->log->warning("[BLOCK 5] {$noRawat}: ✗ /antrean/add failed ({$addCode}) — {$errMsg}");
-                            $this->db->deleteReferensiMobileJkn($noRawat, $kodebooking);
-                            $this->failCount++;
-                            continue; // Skip task chain because booking was not accepted on BPJS
+                        } else {
+                            // Layer 2: Regex extraction from error message
+                            $recoveredKb = $this->extractKodebookingFromError($addResult['message'] ?? '');
+                            if (!empty($recoveredKb)) {
+                                $this->log->info("[BLOCK 5] {$noRawat}: recovered existing BPJS booking {$recoveredKb} from rejection message. Saving to DB.");
+                                $this->db->saveToReferensiMobileJkn($p, $recoveredKb, $nomorRef);
+                                $kodebooking = $recoveredKb;
+                                $this->successCount++;
+                            } else {
+                                $errMsg = $addResult['message'] ?? 'Unknown error';
+                                if (self::isThrottledAddError($errMsg)) {
+                                    $this->failedAddThrottle[$noRawat] = [
+                                        'time' => time(),
+                                        'reason' => $errMsg
+                                    ];
+                                    $this->log->warning("[BLOCK 5] {$noRawat}: [THROTTLED-HFIS] {$errMsg} — throttling retries for 30 minutes");
+                                }
+                                $this->log->warning("[BLOCK 5] {$noRawat}: ✗ /antrean/add failed ({$addCode}) — {$errMsg}");
+                                $this->db->deleteReferensiMobileJkn($noRawat, $kodebooking);
+                                $this->failCount++;
+                                continue; // Skip task chain because booking was not accepted on BPJS
+                            }
                         }
                     }
                 }
             }
 
-            $realEvents = [
-                '3' => $mutasiBerkasMap[$noRawat] ?? '',
-                '4' => $pemeriksaanRalanMap[$noRawat] ?? ($mutasiDiterimaMap[$noRawat] ?? ''),
-                '5' => $mutasiKembaliMap[$noRawat] ?? '',
-                '6' => $resepRalanMap[$noRawat] ?? '',
-                '7' => $resepPenyerahanMap[$noRawat] ?? '',
-            ];
+            if (empty($p['validasi'])) {
+                $savedRef = $this->db->fetchBookingByNoRawat($noRawat, $p['no_rkm_medis'] ?? '');
+                if ($savedRef) {
+                    $p['validasi'] = $savedRef['validasi'] ?? '';
+                    $p['status']   = $savedRef['status'] ?? ($p['status'] ?? '');
+                }
+            }
+
+            $realEvents = $this->buildRealEventsForPatient($noRawat, $batchContext);
 
             // Run the task chain
             $this->processTaskChain($kodebooking, $noRawat, $p, $state, $jadwal, 'BLOCK 5', true, $noResep, $isRacikan, $realEvents, $existingBpjs['status'] ?? '');
@@ -2156,10 +2322,13 @@ class QueueProcessor
      */
     private function findMatchingBpjsBooking(array $patient, string $nomorRef = '', bool $includeCancelled = false): ?array
     {
-        $tgl = $patient['tgl_registrasi'] ?? '';
+        $tgl = !empty($patient['tanggalperiksa']) ? $patient['tanggalperiksa'] : ($patient['tgl_registrasi'] ?? '');
         if (empty($tgl)) return null;
 
         $list = $this->getBpjsBookingsForDate($tgl);
+        if (empty($list) && !empty($patient['tgl_registrasi']) && $patient['tgl_registrasi'] !== $tgl) {
+            $list = $this->getBpjsBookingsForDate($patient['tgl_registrasi']);
+        }
         if (empty($list)) return null;
 
         $simrsNorm = trim((string)($patient['no_rkm_medis'] ?? ''));

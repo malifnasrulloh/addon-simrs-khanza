@@ -52,6 +52,11 @@ class BpjsAntreanClient
     // High-level API methods (single request)
     // ═══════════════════════════════════════════════════════════════════════
 
+    public function isDryRun(): bool
+    {
+        return $this->dryRun;
+    }
+
     /**
      * POST /antrean/add — Add a new queue entry.
      *
@@ -104,7 +109,7 @@ class BpjsAntreanClient
     {
         return $this->post('/antrean/getlisttask', [
             'kodebooking' => $kodebooking,
-        ]);
+        ], false);
     }
 
     /**
@@ -280,7 +285,7 @@ class BpjsAntreanClient
     // Internal: Single POST (for one-off calls like batal)
     // ═══════════════════════════════════════════════════════════════════════
 
-    private function post(string $endpoint, array $payload): array
+    private function post(string $endpoint, array $payload, bool $isMutation = true): array
     {
         $url       = $this->baseUrl . $endpoint;
         $body      = json_encode($payload, JSON_UNESCAPED_UNICODE);
@@ -296,7 +301,7 @@ class BpjsAntreanClient
             $this->log->debug("[HTTP] POST {$url} (Attempt {$attempt}/{$maxTries})");
             $this->log->debug("[HTTP] Body: {$body}");
 
-            if ($this->dryRun) {
+            if ($this->dryRun && $isMutation) {
                 $this->log->info("[DRY-RUN] Skipped POST {$endpoint}");
                 return ['success' => true, 'code' => 'DRY', 'message' => 'Dry-run skipped'];
             }
@@ -364,11 +369,6 @@ class BpjsAntreanClient
             $headers   = $this->generateHeaders($timestamp);
 
             $this->log->debug("[HTTP] GET {$url} (Attempt {$attempt}/{$maxTries})");
-
-            if ($this->dryRun) {
-                $this->log->info("[DRY-RUN] Skipped GET {$endpoint}");
-                return ['success' => true, 'code' => 'DRY', 'message' => 'Dry-run skipped', 'data' => []];
-            }
 
             $ch = curl_init();
             curl_setopt_array($ch, [

@@ -11,6 +11,7 @@ class MobileJknDatabase
     private PDO $pdo;
     private MobileJknConfig $config;
     private Logger          $log;
+    private bool            $dryRun;
 
     /** @var array<string, int> In-memory tracking of last generated sequence number per date to prevent collisions */
     private array $lastGeneratedSeq = [];
@@ -21,9 +22,11 @@ class MobileJknDatabase
     // Indonesian day-of-week map (ISO-8601: 1=Monday, 7=Sunday)
     private const HARI_MAP = [1=>'SENIN',2=>'SELASA',3=>'RABU',4=>'KAMIS',5=>'JUMAT',6=>'SABTU',7=>'AKHAD'];
 
-    public function __construct(MobileJknConfig $config, Logger $log)
+    public function __construct(MobileJknConfig $config, Logger $log, bool $dryRun = false)
     {
-        $this->log = $log;
+        $this->config = $config;
+        $this->log    = $log;
+        $this->dryRun = $dryRun;
         $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
             $config->dbHost, $config->dbPort, $config->dbName);
         $this->log->info("[DB] Connecting to {$config->dbHost}:{$config->dbPort}/{$config->dbName}...");
@@ -85,6 +88,7 @@ SQL;
 
     public function markBookingAsSent(string $nobooking): bool
     {
+        if ($this->dryRun) return true;
         $sql = "UPDATE referensi_mobilejkn_bpjs SET statuskirim = 'Sudah' WHERE nobooking = :nb";
         $stmt = $this->pdo->prepare($sql);
         return $stmt->execute(['nb' => $nobooking]);
@@ -194,6 +198,7 @@ SQL;
 
     public function markCancellationAsSent(string $nomorreferensi, string $nobooking = ''): bool
     {
+        if ($this->dryRun) return true;
         if (!empty($nomorreferensi)) {
             $sql = "UPDATE referensi_mobilejkn_bpjs_batal SET statuskirim = 'Sudah' WHERE nomorreferensi = :ref";
             $stmt = $this->pdo->prepare($sql);
@@ -265,8 +270,8 @@ SQL;
     {
         $sql = <<<'SQL'
 SELECT
-    r.nobooking, r.no_rawat, r.norm as no_rkm_medis,
-    rp.no_reg, rp.tgl_registrasi, rp.jam_reg, rp.kd_dokter, rp.kd_poli, rp.stts,
+    r.nobooking, r.no_rawat, r.norm as no_rkm_medis, r.status, r.validasi, r.tanggalperiksa, r.nomorreferensi,
+    rp.no_reg, rp.tgl_registrasi, rp.jam_reg, rp.kd_dokter, rp.kd_poli, rp.stts, rp.kd_pj,
     COALESCE(d.nm_dokter, '') as nm_dokter,
     COALESCE(pol.nm_poli, '') as nm_poli
 FROM referensi_mobilejkn_bpjs r
@@ -274,7 +279,7 @@ INNER JOIN reg_periksa rp ON rp.no_rawat = r.no_rawat AND rp.no_rkm_medis = r.no
 LEFT JOIN dokter d ON rp.kd_dokter = d.kd_dokter
 LEFT JOIN poliklinik pol ON rp.kd_poli = pol.kd_poli
 WHERE r.statuskirim = 'Sudah'
-  AND r.status != 'Batal'
+  AND r.status NOT IN ('Batal', 'Gagal')
   AND rp.stts != 'Batal'
   AND r.tanggalperiksa BETWEEN :df AND :dt
 ORDER BY r.tanggalperiksa
@@ -321,7 +326,6 @@ WHERE rp.tgl_registrasi BETWEEN :df AND :dt
       WHERE rmb.no_rawat = rp.no_rawat
         AND rmb.norm = rp.no_rkm_medis
         AND rmb.status != 'Batal'
-        AND rmb.tanggalperiksa BETWEEN :df2 AND :dt2
   )
   AND NOT EXISTS (
       SELECT 1 FROM referensi_mobilejkn_bpjs_batal b
@@ -334,7 +338,7 @@ WHERE rp.tgl_registrasi BETWEEN :df AND :dt
 ORDER BY CONCAT(rp.tgl_registrasi, ' ', rp.jam_reg)
 SQL;
         $stmt = $this->pdo->prepare($sql);
-        $stmt->execute(['df' => $dateFrom, 'dt' => $dateTo, 'df2' => $dateFrom, 'dt2' => $dateTo]);
+        $stmt->execute(['df' => $dateFrom, 'dt' => $dateTo]);
         return $stmt->fetchAll();
     }
 
@@ -451,6 +455,7 @@ SQL;
      */
     public function insertTaskId(string $noRawat, string $taskId, string $waktu): bool
     {
+        if ($this->dryRun) return true;
         $sql = "INSERT IGNORE INTO referensi_mobilejkn_bpjs_taskid (no_rawat, taskid, waktu) VALUES (:nr, :tid, :w)";
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute(['nr' => $noRawat, 'tid' => $taskId, 'w' => $waktu]);
@@ -463,6 +468,7 @@ SQL;
      */
     public function deleteTaskId(string $noRawat, string $taskId): bool
     {
+        if ($this->dryRun) return true;
         $sql = "DELETE FROM referensi_mobilejkn_bpjs_taskid WHERE no_rawat = :nr AND taskid = :tid";
         $stmt = $this->pdo->prepare($sql);
         return $stmt->execute(['nr' => $noRawat, 'tid' => $taskId]);
@@ -473,6 +479,7 @@ SQL;
      */
     public function updateTaskIdWaktu(string $noRawat, string $taskId, string $waktu): bool
     {
+        if ($this->dryRun) return true;
         $sql = "UPDATE referensi_mobilejkn_bpjs_taskid SET waktu = :w WHERE no_rawat = :nr AND taskid = :tid";
         $stmt = $this->pdo->prepare($sql);
         return $stmt->execute(['nr' => $noRawat, 'tid' => $taskId, 'w' => $waktu]);
@@ -647,6 +654,7 @@ SQL;
         }
 
         if ($needsPurge) {
+            if ($this->dryRun) return false;
             unset($this->cachedGeneratedBookings[$noRawat]);
             // Delete mismatched or cancelled referensi record
             $delRef = $this->pdo->prepare("DELETE FROM referensi_mobilejkn_bpjs WHERE no_rawat = :nr AND (norm != :norm OR status = 'Batal')");
@@ -668,6 +676,10 @@ SQL;
     {
         $noRawat = $p['no_rawat'] ?? '';
         if (empty($noRawat) || empty($nobooking)) return false;
+        if ($this->dryRun) {
+            $this->cachedGeneratedBookings[$noRawat] = $nobooking;
+            return true;
+        }
 
         $tglPeriksa = $p['tgl_registrasi'] ?? date('Y-m-d');
         $noReg      = (int) ($p['no_reg'] ?? 1);
@@ -687,7 +699,7 @@ SQL;
         $insertSql = "INSERT INTO referensi_mobilejkn_bpjs 
             (nobooking, no_rawat, nomorkartu, nik, nohp, kodepoli, pasienbaru, norm, tanggalperiksa, kodedokter, jampraktek, jeniskunjungan, nomorreferensi, nomorantrean, angkaantrean, estimasidilayani, sisakuotajkn, kuotajkn, sisakuotanonjkn, kuotanonjkn, status, validasi, statuskirim)
             VALUES (:nb, :nr, :nk, :nik, :hp, :kp, :pb, :rm, :tgl, :kd, :jp, '3 (Kontrol)', :ref, :na, :aa, :est, :skj, :kj, :sknj, :knj, 'Checkin', NOW(), 'Sudah')
-            ON DUPLICATE KEY UPDATE statuskirim = 'Sudah'";
+            ON DUPLICATE KEY UPDATE statuskirim = 'Sudah', status = IF(status = 'Gagal', 'Checkin', status)";
 
         $stmtIns = $this->pdo->prepare($insertSql);
         $cleanHp = substr(preg_replace('/[^0-9]/', '', (string)($p['no_tlp'] ?? '')) ?: '080000000000', 0, 15);
@@ -727,6 +739,7 @@ SQL;
     {
         $noRawat = $p['no_rawat'] ?? '';
         if (empty($noRawat) || empty($nobooking)) return false;
+        if ($this->dryRun) return true;
 
         $tglPeriksa = $p['tgl_registrasi'] ?? date('Y-m-d');
         $noReg      = (int) ($p['no_reg'] ?? 1);
@@ -784,6 +797,7 @@ SQL;
     public function deleteReferensiMobileJkn(string $noRawat, string $nobooking = ''): bool
     {
         if (empty($noRawat) && empty($nobooking)) return false;
+        if ($this->dryRun) return true;
 
         $sql = "DELETE FROM referensi_mobilejkn_bpjs WHERE (no_rawat = :nr OR nobooking = :nb) AND statuskirim != 'Sudah'";
         $stmt = $this->pdo->prepare($sql);
@@ -985,6 +999,74 @@ SQL;
     }
 
     /**
+     * Recover a booking's status when confirmed active on BPJS (e.g. clearing false 'Gagal').
+     */
+    public function recoverBookingStatus(string $nobooking, string $status = 'Checkin'): bool
+    {
+        if (empty($nobooking) || $this->dryRun) return !$this->dryRun ? false : true;
+        $sql = "UPDATE referensi_mobilejkn_bpjs SET status = :st, statuskirim = 'Sudah' WHERE nobooking = :nb AND status = 'Gagal'";
+        $stmt = $this->pdo->prepare($sql);
+        return $stmt->execute(['st' => $status, 'nb' => $nobooking]);
+    }
+
+    /**
+     * Eager-load SEP records from bridging_sep for a batch of no_rawat.
+     *
+     * @param string[] $noRawats
+     * @return array<string, array{no_sep: string, tglsep: string, noskdp: string, no_rujukan: string}>
+     */
+    public function fetchBatchSep(array $noRawats): array
+    {
+        if (empty($noRawats)) return [];
+        $placeholders = implode(',', array_fill(0, count($noRawats), '?'));
+        $sql = "SELECT no_rawat, no_sep, tglsep, COALESCE(noskdp, '') as noskdp, COALESCE(no_rujukan, '') as no_rujukan
+                FROM bridging_sep
+                WHERE no_rawat IN ($placeholders)";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute(array_values($noRawats));
+        $map = [];
+        while ($row = $stmt->fetch()) {
+            $map[$row['no_rawat']] = [
+                'no_sep'     => (string) $row['no_sep'],
+                'tglsep'     => (string) $row['tglsep'],
+                'noskdp'     => (string) $row['noskdp'],
+                'no_rujukan' => (string) $row['no_rujukan'],
+            ];
+        }
+        return $map;
+    }
+
+    /**
+     * Eager-load earliest and latest pemeriksaan_ralan timestamps per no_rawat.
+     *
+     * @param string[] $noRawats
+     * @return array<string, array{first: string, last: string}>
+     */
+    public function fetchBatchPemeriksaanRalanRange(array $noRawats): array
+    {
+        if (empty($noRawats)) return [];
+        $placeholders = implode(',', array_fill(0, count($noRawats), '?'));
+        $sql = "SELECT no_rawat,
+                       MIN(CONCAT(tgl_perawatan, ' ', jam_rawat)) as first_waktu,
+                       MAX(CONCAT(tgl_perawatan, ' ', jam_rawat)) as last_waktu
+                FROM pemeriksaan_ralan
+                WHERE no_rawat IN ($placeholders)
+                  AND tgl_perawatan IS NOT NULL
+                  AND tgl_perawatan != '0000-00-00'
+                GROUP BY no_rawat";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute(array_values($noRawats));
+        $map = [];
+        while ($row = $stmt->fetch()) {
+            $map[$row['no_rawat']] = [
+                'first' => substr((string) $row['first_waktu'], 0, 19),
+                'last'  => substr((string) $row['last_waktu'], 0, 19),
+            ];
+        }
+        return $map;
+    }
+
+    /**
      * Eager-load real Task 4 timestamps from pemeriksaan_ralan (tgl_perawatan + jam_rawat).
      * Matches frmUtama.java line 703.
      */
@@ -1053,23 +1135,34 @@ SQL;
     }
 
     /**
-     * Eager-load real Task 6 timestamps from resep_obat (tgl_perawatan + jam).
+     * Eager-load real Task 6 timestamps from resep_obat (preferring tgl_peresepan + jam_peresepan, falling back to tgl_perawatan + jam).
      * Matches frmUtama.java line 788.
      */
     public function fetchBatchResepObatRalan(array $noRawats): array
     {
         if (empty($noRawats)) return [];
         $placeholders = implode(',', array_fill(0, count($noRawats), '?'));
-        $sql = "SELECT no_rawat, CONCAT(tgl_perawatan, ' ', jam) as waktu FROM resep_obat
+        $sql = "SELECT no_rawat,
+                       MIN(
+                           CASE
+                               WHEN tgl_peresepan IS NOT NULL AND tgl_peresepan != '0000-00-00'
+                                   THEN CONCAT(tgl_peresepan, ' ', jam_peresepan)
+                               WHEN tgl_perawatan IS NOT NULL AND tgl_perawatan != '0000-00-00'
+                                   THEN CONCAT(tgl_perawatan, ' ', jam)
+                               ELSE NULL
+                           END
+                       ) as waktu
+                FROM resep_obat
                 WHERE no_rawat IN ($placeholders)
                   AND status = 'ralan'
-                  AND tgl_perawatan IS NOT NULL
-                  AND tgl_perawatan != '0000-00-00'";
+                GROUP BY no_rawat";
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute(array_values($noRawats));
         $map = [];
         while ($row = $stmt->fetch()) {
-            $map[$row['no_rawat']] = substr($row['waktu'], 0, 19);
+            if (!empty($row['waktu'])) {
+                $map[$row['no_rawat']] = substr((string) $row['waktu'], 0, 19);
+            }
         }
         return $map;
     }
