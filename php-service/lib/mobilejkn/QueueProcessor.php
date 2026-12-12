@@ -1003,11 +1003,20 @@ class QueueProcessor
             if (!empty($waktu1Str) && strtotime($waktu1Str) <= time()) {
                 $r1 = $this->sendTaskId($kodebooking, $noRawat, '1', $waktu1Str, $label, $jenisresep);
                 if ($r1['ok']) {
-                    $state['1'] = 'Sudah';
-                    $state['waktu_1'] = $waktu1Str;
-                    $bpjsTasks['1'] = true;
-                    if (($state['3'] ?? '') === 'Sudah') {
-                        $needResendTask3 = true;
+                    if (($r1['reason'] ?? '') === 'already_completed_on_bpjs') {
+                        $state = $this->db->loadTaskState($noRawat);
+                        $reached = (int) ($r1['last_taskid'] ?? 1);
+                        for ($i = 1; $i <= $reached; $i++) {
+                            $state[(string) $i] = 'Sudah';
+                            $bpjsTasks[(string) $i] = true;
+                        }
+                    } else {
+                        $state['1'] = 'Sudah';
+                        $state['waktu_1'] = $waktu1Str;
+                        $bpjsTasks['1'] = true;
+                        if (($state['3'] ?? '') === 'Sudah') {
+                            $needResendTask3 = true;
+                        }
                     }
                 } else {
                     $this->log->warning("[{$label}] {$noRawat} TaskID 1 failed ({$r1['reason']}) — halting task chain for this patient");
@@ -1036,14 +1045,23 @@ class QueueProcessor
 
             if (!empty($waktu2Str) && strtotime($waktu2Str) <= time()) {
                 $r2 = $this->sendTaskId($kodebooking, $noRawat, '2', $waktu2Str, $label, $jenisresep);
-                if ($r2['ok']) {
-                    $state['2'] = 'Sudah';
-                    $state['waktu_2'] = $waktu2Str;
-                    $bpjsTasks['2'] = true;
-                    if (($state['3'] ?? '') === 'Sudah') {
-                        $needResendTask3 = true;
-                    }
-                } elseif (($r2['reason'] ?? '') === 'task2_not_valid') {
+                    if ($r2['ok']) {
+                        if (($r2['reason'] ?? '') === 'already_completed_on_bpjs') {
+                            $state = $this->db->loadTaskState($noRawat);
+                            $reached = (int) ($r2['last_taskid'] ?? 2);
+                            for ($i = 1; $i <= $reached; $i++) {
+                                $state[(string) $i] = 'Sudah';
+                                $bpjsTasks[(string) $i] = true;
+                            }
+                        } else {
+                            $state['2'] = 'Sudah';
+                            $state['waktu_2'] = $waktu2Str;
+                            $bpjsTasks['2'] = true;
+                            if (($state['3'] ?? '') === 'Sudah') {
+                                $needResendTask3 = true;
+                            }
+                        }
+                    } elseif (($r2['reason'] ?? '') === 'task2_not_valid') {
                     $this->log->info("[{$label}] {$noRawat} TaskID 2: not applicable for this booking (Mobile JKN direct check-in) — bypassing to Task 3");
                     $state['2'] = 'Bypass';
                 } else {
@@ -1836,7 +1854,7 @@ class QueueProcessor
                     $this->sentThisCycle[$noRawat][(string) $i] = true;
                 }
                 $this->successCount++;
-                return ['ok' => true, 'reason' => 'already_completed_on_bpjs'];
+                return ['ok' => true, 'reason' => 'already_completed_on_bpjs', 'last_taskid' => $lastCompletedTaskId];
             }
         }
 
@@ -1851,7 +1869,7 @@ class QueueProcessor
                 }
                 $this->sentThisCycle[$noRawat][(string) $taskId] = true;
                 $this->successCount++;
-                return ['ok' => true, 'reason' => 'already_completed_on_bpjs'];
+                return ['ok' => true, 'reason' => 'already_completed_on_bpjs', 'last_taskid' => $lastCompletedTaskId];
             }
         }
 
@@ -2006,9 +2024,9 @@ class QueueProcessor
             $this->log->debug("[{$label}] {$noRawat}: BPJS reached terminal task (7 or 99) — preserving local tasks to avoid flapping loop");
         } else {
             // 2. Sync Local -> BPJS (Prune local tasks that BPJS does NOT have)
-            // If BPJS doesn't have it, local DB is out of sync (e.g. booking reset or failed API propagation)
-            // Fix #8: Skip pruning for tasks just sent in this cycle (BPJS eventual consistency)
-            $possibleTasks = ['1', '2', '3', '4', '5', '6', '7', '99'];
+            // Preserve Task 1 & 2 once BPJS has reached Task 3+ to prevent prune/re-insert loop when BPJS rejects backfill with 'TaskId terakhir 3'.
+            $bpjsReachedTask3 = isset($bpjsTasks['3']) || isset($bpjsTasks['4']) || isset($bpjsTasks['5']) || isset($bpjsTasks['6']);
+            $possibleTasks = $bpjsReachedTask3 ? ['3', '4', '5', '6', '7', '99'] : ['1', '2', '3', '4', '5', '6', '7', '99'];
             foreach ($possibleTasks as $tId) {
                 if (($state[$tId] ?? '') === 'Sudah' && !isset($bpjsTasks[$tId])) {
                     // Guard: don't prune tasks we just successfully sent this cycle
