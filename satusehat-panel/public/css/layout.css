@@ -519,6 +519,20 @@ tr.row-detail > td { padding: 0; background: var(--bg-subtle); }
 }
 .audit-rule-row .mono { color: var(--bad-ink); font-weight: 700; }
 .rule-text { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+.audit-mapping-gaps {
+    background: var(--bg-panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-l);
+    padding: var(--space-3) var(--space-4);
+    box-shadow: var(--shadow-1);
+}
+.audit-gaps-summary {
+    cursor: pointer;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--ink-1);
+}
+.audit-gaps-body { margin-top: var(--space-3); }
 
 .audit-pager {
     display: flex;

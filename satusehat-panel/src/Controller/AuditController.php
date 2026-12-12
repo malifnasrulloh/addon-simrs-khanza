@@ -170,6 +170,197 @@ class AuditController
     }
 
     /**
+     * Read-only mapping coverage audit across core SATUSEHAT master tables
+     * and 90-day high-frequency unmapped items + non-ICD-10 SOAP visit gaps.
+     */
+    public static function mappingGaps(): array
+    {
+        $mysql = Database::getMysql();
+        $cutoff90 = date('Y-m-d', strtotime('-90 days'));
+        $cutoff2y = date('Y-m-d', strtotime('-2 years'));
+
+        $coverageSpecs = [
+            [
+                'category' => 'obat',
+                'label' => 'Obat (KFA)',
+                'active_sql' => "SELECT COUNT(*) FROM databarang WHERE status = '1'",
+                'mapped_sql' => "SELECT COUNT(DISTINCT db.kode_brng) FROM databarang db INNER JOIN satu_sehat_mapping_obat m ON m.kode_brng = db.kode_brng WHERE db.status = '1' AND m.obat_code IS NOT NULL AND TRIM(m.obat_code) NOT IN ('', '-')",
+            ],
+            [
+                'category' => 'lab',
+                'label' => 'Lab (LOINC)',
+                'active_sql' => "SELECT COUNT(*) FROM template_laboratorium tl INNER JOIN jns_perawatan_lab jpl ON jpl.kd_jenis_prw = tl.kd_jenis_prw WHERE jpl.status = '1'",
+                'mapped_sql' => "SELECT COUNT(DISTINCT tl.id_template) FROM template_laboratorium tl INNER JOIN jns_perawatan_lab jpl ON jpl.kd_jenis_prw = tl.kd_jenis_prw INNER JOIN satu_sehat_mapping_lab m ON m.id_template = tl.id_template WHERE jpl.status = '1' AND m.code IS NOT NULL AND TRIM(m.code) NOT IN ('', '-')",
+            ],
+            [
+                'category' => 'radiologi',
+                'label' => 'Radiologi (LOINC)',
+                'active_sql' => "SELECT COUNT(*) FROM jns_perawatan_radiologi WHERE status = '1'",
+                'mapped_sql' => "SELECT COUNT(DISTINCT r.kd_jenis_prw) FROM jns_perawatan_radiologi r INNER JOIN satu_sehat_mapping_radiologi m ON m.kd_jenis_prw = r.kd_jenis_prw WHERE r.status = '1' AND m.code IS NOT NULL AND TRIM(m.code) NOT IN ('', '-')",
+            ],
+            [
+                'category' => 'poli_ralan',
+                'label' => 'Poli Ralan (Location)',
+                'active_sql' => "SELECT COUNT(*) FROM poliklinik WHERE status = '1'",
+                'mapped_sql' => "SELECT COUNT(DISTINCT p.kd_poli) FROM poliklinik p INNER JOIN satu_sehat_mapping_lokasi_ralan m ON m.kd_poli = p.kd_poli WHERE p.status = '1' AND m.id_lokasi_satusehat IS NOT NULL AND TRIM(m.id_lokasi_satusehat) NOT IN ('', '-')",
+            ],
+            [
+                'category' => 'kamar_ranap',
+                'label' => 'Kamar Ranap (Location)',
+                'active_sql' => "SELECT COUNT(*) FROM kamar WHERE statusdata = '1'",
+                'mapped_sql' => "SELECT COUNT(DISTINCT k.kd_kamar) FROM kamar k INNER JOIN satu_sehat_mapping_lokasi_ranap m ON m.kd_kamar = k.kd_kamar WHERE k.statusdata = '1' AND m.id_lokasi_satusehat IS NOT NULL AND TRIM(m.id_lokasi_satusehat) NOT IN ('', '-')",
+            ],
+            [
+                'category' => 'praktisi_nik',
+                'label' => 'Praktisi NIK Valid (16 digit)',
+                'active_sql' => "SELECT COUNT(*) FROM pegawai WHERE stts_aktif = 'AKTIF'",
+                'mapped_sql' => "SELECT COUNT(*) FROM pegawai WHERE stts_aktif = 'AKTIF' AND no_ktp IS NOT NULL AND LENGTH(TRIM(no_ktp)) = 16",
+            ],
+        ];
+
+        $summary = [];
+        foreach ($coverageSpecs as $spec) {
+            $active = self::safeScalar($mysql, $spec['active_sql']);
+            $mapped = self::safeScalar($mysql, $spec['mapped_sql']);
+            $summary[] = [
+                'category' => $spec['category'],
+                'label' => $spec['label'],
+                'mapped' => $mapped,
+                'active' => $active,
+                'coverage_pct' => $active > 0 ? round(($mapped / $active) * 100, 1) : 100.0,
+            ];
+        }
+
+        $unmappedQueries = [
+            [
+                'category' => 'obat',
+                'sql' => "SELECT db.kode_brng AS code, db.nama_brng AS name, COUNT(*) AS usage_count
+                    FROM detail_pemberian_obat dpo
+                    INNER JOIN databarang db ON db.kode_brng = dpo.kode_brng
+                    LEFT JOIN satu_sehat_mapping_obat m ON m.kode_brng = db.kode_brng AND m.obat_code IS NOT NULL AND TRIM(m.obat_code) NOT IN ('', '-')
+                    WHERE dpo.tgl_perawatan >= ? AND db.status = '1' AND m.kode_brng IS NULL
+                    GROUP BY db.kode_brng, db.nama_brng
+                    ORDER BY usage_count DESC LIMIT 25",
+                'params' => [$cutoff90],
+            ],
+            [
+                'category' => 'lab',
+                'sql' => "SELECT CAST(tl.id_template AS CHAR) AS code, tl.Pemeriksaan AS name, COUNT(*) AS usage_count
+                    FROM detail_periksa_lab dpl
+                    INNER JOIN template_laboratorium tl ON tl.id_template = dpl.id_template
+                    INNER JOIN jns_perawatan_lab jpl ON jpl.kd_jenis_prw = tl.kd_jenis_prw
+                    LEFT JOIN satu_sehat_mapping_lab m ON m.id_template = tl.id_template AND m.code IS NOT NULL AND TRIM(m.code) NOT IN ('', '-')
+                    WHERE dpl.tgl_periksa >= ? AND jpl.status = '1' AND m.id_template IS NULL
+                    GROUP BY tl.id_template, tl.Pemeriksaan
+                    ORDER BY usage_count DESC LIMIT 25",
+                'params' => [$cutoff90],
+            ],
+            [
+                'category' => 'radiologi',
+                'sql' => "SELECT jpr.kd_jenis_prw AS code, jpr.nm_perawatan AS name, COUNT(*) AS usage_count
+                    FROM periksa_radiologi pr
+                    INNER JOIN jns_perawatan_radiologi jpr ON jpr.kd_jenis_prw = pr.kd_jenis_prw
+                    LEFT JOIN satu_sehat_mapping_radiologi m ON m.kd_jenis_prw = jpr.kd_jenis_prw AND m.code IS NOT NULL AND TRIM(m.code) NOT IN ('', '-')
+                    WHERE pr.tgl_periksa >= ? AND jpr.status = '1' AND m.kd_jenis_prw IS NULL
+                    GROUP BY jpr.kd_jenis_prw, jpr.nm_perawatan
+                    ORDER BY usage_count DESC LIMIT 25",
+                'params' => [$cutoff90],
+            ],
+            [
+                'category' => 'poli_ralan',
+                'sql' => "SELECT p.kd_poli AS code, p.nm_poli AS name, COUNT(*) AS usage_count
+                    FROM reg_periksa rp
+                    INNER JOIN poliklinik p ON p.kd_poli = rp.kd_poli
+                    LEFT JOIN satu_sehat_mapping_lokasi_ralan m ON m.kd_poli = p.kd_poli AND m.id_lokasi_satusehat IS NOT NULL AND TRIM(m.id_lokasi_satusehat) NOT IN ('', '-')
+                    WHERE rp.tgl_registrasi >= ? AND rp.status_lanjut = 'Ralan' AND p.status = '1' AND m.kd_poli IS NULL
+                    GROUP BY p.kd_poli, p.nm_poli
+                    ORDER BY usage_count DESC LIMIT 25",
+                'params' => [$cutoff2y],
+            ],
+            [
+                'category' => 'kamar_ranap',
+                'sql' => "SELECT k.kd_kamar AS code, COALESCE(b.nm_bangsal, k.kd_kamar) AS name, COUNT(*) AS usage_count
+                    FROM kamar_inap ki
+                    INNER JOIN kamar k ON k.kd_kamar = ki.kd_kamar
+                    LEFT JOIN bangsal b ON b.kd_bangsal = k.kd_bangsal
+                    LEFT JOIN satu_sehat_mapping_lokasi_ranap m ON m.kd_kamar = k.kd_kamar AND m.id_lokasi_satusehat IS NOT NULL AND TRIM(m.id_lokasi_satusehat) NOT IN ('', '-')
+                    WHERE ki.tgl_masuk >= ? AND k.statusdata = '1' AND m.kd_kamar IS NULL
+                    GROUP BY k.kd_kamar, b.nm_bangsal
+                    ORDER BY usage_count DESC LIMIT 25",
+                'params' => [$cutoff2y],
+            ],
+        ];
+
+        $unmappedTop = [];
+        foreach ($unmappedQueries as $q) {
+            foreach (self::safeRows($mysql, $q['sql'], $q['params']) as $row) {
+                $unmappedTop[] = [
+                    'category' => $q['category'],
+                    'code' => (string) ($row['code'] ?? ''),
+                    'name' => (string) ($row['name'] ?? ''),
+                    'usage_count' => (int) ($row['usage_count'] ?? 0),
+                ];
+            }
+        }
+        usort($unmappedTop, static fn(array $a, array $b): int => $b['usage_count'] <=> $a['usage_count']);
+        $unmappedTop = array_slice($unmappedTop, 0, 25);
+
+        $soap90 = self::safeScalar(
+            $mysql,
+            "SELECT COUNT(*) FROM reg_periksa rp
+             WHERE rp.tgl_registrasi >= ?
+               AND (EXISTS (SELECT 1 FROM pemeriksaan_ralan pr WHERE pr.no_rawat = rp.no_rawat)
+                    OR EXISTS (SELECT 1 FROM pemeriksaan_ranap pn WHERE pn.no_rawat = rp.no_rawat))",
+            [$cutoff90]
+        );
+        $withoutIcd90 = self::safeScalar(
+            $mysql,
+            "SELECT COUNT(*) FROM reg_periksa rp
+             WHERE rp.tgl_registrasi >= ?
+               AND (EXISTS (SELECT 1 FROM pemeriksaan_ralan pr WHERE pr.no_rawat = rp.no_rawat)
+                    OR EXISTS (SELECT 1 FROM pemeriksaan_ranap pn WHERE pn.no_rawat = rp.no_rawat))
+               AND NOT EXISTS (SELECT 1 FROM diagnosa_pasien dp WHERE dp.no_rawat = rp.no_rawat)",
+            [$cutoff90]
+        );
+
+        return [
+            'success' => true,
+            'data' => [
+                'window_days' => 90,
+                'summary' => $summary,
+                'unmapped_top' => $unmappedTop,
+                'non_icd_soap_90d' => [
+                    'soap_visits_90d' => $soap90,
+                    'without_icd_90d' => $withoutIcd90,
+                    'pct_without_icd' => $soap90 > 0 ? round(($withoutIcd90 / $soap90) * 100, 1) : 0.0,
+                ],
+            ],
+        ];
+    }
+
+    private static function safeScalar(\PDO $pdo, string $sql, array $params = []): int
+    {
+        try {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            return (int) $stmt->fetchColumn();
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    private static function safeRows(\PDO $pdo, string $sql, array $params = []): array
+    {
+        try {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            return $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
      * CSV export of audit rows (matching the current filters).
      */
     public static function export(): void

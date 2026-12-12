@@ -80,7 +80,7 @@ final class AnamnesisAndFunctionalModule implements PlaybookModuleInterface
             // FamilyMemberHistory (RPK)
             $rpk = PlaybookHelper::hasMeaningfulClinicalText($row['rpk'] ?? null);
             if ($rpk !== null) {
-                $fmh = $this->buildFamilyMemberHistory($idPasien, $patientName, $iso, $rpk);
+                $fmh = PlaybookHelper::buildFamilyMemberHistory($idPasien, $patientName, $iso, $rpk);
                 PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'FamilyMemberHistory', 'FamilyMemberHistory', "{$noRawat}|fmh|{$table}", $fmh);
             }
 
@@ -179,7 +179,7 @@ final class AnamnesisAndFunctionalModule implements PlaybookModuleInterface
             if ($cfg['rpk'] !== null) {
                 $rpk = PlaybookHelper::hasMeaningfulClinicalText($row[$cfg['rpk']] ?? null);
                 if ($rpk !== null) {
-                    $fmh = $this->buildFamilyMemberHistory($idPasien, $patientName, $iso, $rpk);
+                    $fmh = PlaybookHelper::buildFamilyMemberHistory($idPasien, $patientName, $iso, $rpk);
                     PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'FamilyMemberHistory', 'FamilyMemberHistory', "{$noRawat}|fmh|{$t}", $fmh);
                 }
             }
@@ -278,7 +278,7 @@ final class AnamnesisAndFunctionalModule implements PlaybookModuleInterface
             );
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|morse", $obsMorse);
 
-            $raMorse = $this->buildFallRiskAssessment($idPasien, $patientName, $perfId, $encRef, $iso, (string) ($mRow['hasil_skrining'] ?? ''), $score >= 45 ? 'high' : ($score >= 25 ? 'moderate' : 'low'));
+            $raMorse = PlaybookHelper::buildRiskAssessment($idPasien, $patientName, $perfId, $encRef, $iso, (string) ($mRow['hasil_skrining'] ?? 'Risiko Jatuh'), $score >= 45 ? 'high' : ($score >= 25 ? 'moderate' : 'low'));
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'RiskAssessment', 'RiskAssessment', "{$noRawat}|ra_morse", $raMorse);
         }
 
@@ -308,70 +308,8 @@ final class AnamnesisAndFunctionalModule implements PlaybookModuleInterface
             );
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|humpty", $obsHumpty);
 
-            $raHumpty = $this->buildFallRiskAssessment($idPasien, $patientName, $perfId, $encRef, $iso, (string) ($hRow['hasil_skrining'] ?? ''), $score >= 12 ? 'high' : 'low');
+            $raHumpty = PlaybookHelper::buildRiskAssessment($idPasien, $patientName, $perfId, $encRef, $iso, (string) ($hRow['hasil_skrining'] ?? 'Risiko Jatuh'), $score >= 12 ? 'high' : 'low');
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'RiskAssessment', 'RiskAssessment', "{$noRawat}|ra_humpty", $raHumpty);
         }
-    }
-
-    private function buildFallRiskAssessment(
-        string $idPasien,
-        string $patientName,
-        string $perfId,
-        string $encRef,
-        string $iso,
-        string $hasilText,
-        string $riskLevel
-    ): array {
-        $disp = match ($riskLevel) {
-            'high'     => 'High likelihood',
-            'moderate' => 'Moderate likelihood',
-            default    => 'Low likelihood',
-        };
-        return [
-            'resourceType'       => 'RiskAssessment',
-            'status'             => 'final',
-            'code'               => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => '709510001', 'display' => 'Assessment of risk for disease']]],
-            'subject'            => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
-            'encounter'          => ['reference' => $encRef],
-            'occurrenceDateTime' => $iso,
-            'performer'          => ['reference' => "Practitioner/{$perfId}"],
-            'prediction'         => [[
-                'outcome'         => ['text' => trim($hasilText) ?: 'Risiko Jatuh'],
-                'qualitativeRisk' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/risk-probability', 'code' => $riskLevel, 'display' => $disp]]],
-            ]],
-        ];
-    }
-
-    private function buildFamilyMemberHistory(string $idPasien, string $patientName, string $iso, string $rpk): array
-    {
-        $lower = strtolower($rpk);
-        $condCode = ['text' => $rpk];
-        if (str_contains($lower, 'diabetes') || preg_match('/\bdm\b|kencing manis/i', $rpk)) {
-            $condCode['coding'] = [[
-                'system'  => 'http://snomed.info/sct',
-                'code'    => '430679000',
-                'display' => 'Family history of diabetes mellitus type 2',
-            ]];
-        } elseif (str_contains($lower, 'tremor')) {
-            $condCode['coding'] = [[
-                'system'  => 'http://snomed.info/sct',
-                'code'    => '430726002',
-                'display' => 'Family history of tremor',
-            ]];
-        }
-
-        return [
-            'resourceType'    => 'FamilyMemberHistory',
-            'status'          => 'completed',
-            'relationship'    => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-RoleCode', 'code' => 'FAMMEMB', 'display' => 'family member']]],
-            'deceasedBoolean' => false,
-            'patient'         => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
-            'date'            => $iso,
-            'condition'       => [[
-                'code'               => $condCode,
-                'contributedToDeath' => false,
-                'onsetString'        => $rpk,
-            ]],
-        ];
     }
 }

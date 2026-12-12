@@ -82,6 +82,7 @@ final class VisitBundleBuilder
         'Invoice'                  => ['Account'],
         'Claim'                    => ['Encounter', 'Coverage'],
         'Composition'              => ['Encounter'],
+        'Consent'                  => ['Encounter'],
         'EpisodeOfCare'            => ['Encounter'],
         'Task'                     => ['Encounter'],
     ];

@@ -15,6 +15,7 @@ const auditPageReload = debounce(loadAudit, 150);
 // invalidate the first (list) every time, dropping the timeline paint.
 let auditListSeq = 0;
 let auditStatsSeq = 0;
+let auditGapsSeq = 0;
 
 export function initAuditView() {
     // #btn-audit is a plain anchor (href="#/audit") — no JS needed.
@@ -49,6 +50,7 @@ export function showAuditView() {
     state.auditPage = state.auditPage || 1;
     loadAudit();
     loadAuditStats();
+    loadMappingGaps();
 }
 
 export async function loadAudit() {
@@ -120,6 +122,36 @@ async function loadAuditStats() {
                 : '<span class="small muted">Tidak ada kegagalan rule terbaru.</span>';
         }
     } catch (e) { /* stats optional */ }
+}
+
+async function loadMappingGaps() {
+    const seq = ++auditGapsSeq;
+    const summaryEl = $('audit-gaps-summary');
+    const bodyEl = $('audit-gaps-body');
+    if (!summaryEl || !bodyEl) return;
+
+    try {
+        const res = await api('/api/audit/mapping-gaps');
+        if (seq !== auditGapsSeq || !res.data) return;
+        const summary = res.data.summary || [];
+        const soap = res.data.non_icd_soap_90d || {};
+        const top = res.data.unmapped_top || [];
+
+        const chips = summary.map(s => `${s.label}: ${s.mapped}/${s.active} (${s.coverage_pct}%)`).join(' · ');
+        summaryEl.textContent = `Cakupan Mapping Master & ICD-10 (90h) — ${chips}`;
+
+        const rowsHtml = top.length
+            ? `<table class="audit-entries-table"><thead><tr><th>Kategori</th><th>Kode</th><th>Nama Item</th><th>Pemakaian</th></tr></thead><tbody>` +
+              top.map(r => `<tr><td class="mono">${escapeHtml(r.category)}</td><td class="mono">${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td><td class="mono">${r.usage_count}</td></tr>`).join('') +
+              `</tbody></table>`
+            : '<div class="small muted">Semua item high-frequency (90 hari / 2 tahun lokasi) sudah termapping.</div>';
+
+        const soapNote = `<p class="small muted">SOAP tanpa ICD-10 (90 hari): <strong>${soap.without_icd_90d ?? 0}</strong> / ${soap.soap_visits_90d ?? 0} kunjungan (${soap.pct_without_icd ?? 0}%).</p>`;
+        bodyEl.innerHTML = soapNote + rowsHtml;
+    } catch (e) {
+        if (seq !== auditGapsSeq) return;
+        summaryEl.textContent = 'Cakupan Mapping Master & ICD-10: gagal memuat';
+    }
 }
 
 function renderPager() {

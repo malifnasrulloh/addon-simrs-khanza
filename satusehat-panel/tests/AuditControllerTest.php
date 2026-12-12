@@ -25,6 +25,7 @@ final class AuditControllerTest extends TestCase
     protected function tearDown(): void
     {
         Database::setSqlitePathForTesting(null);
+        Database::setMysqlForTesting(null);
         @unlink($this->dbPath);
     }
 
@@ -161,5 +162,63 @@ final class AuditControllerTest extends TestCase
         $this->assertSame(1, $res['meta']['total']);
         $this->assertSame('V-2', $res['data'][0]['patient_id']);
         @unlink($marker);
+    }
+
+    public function testMappingGapsSummarizesCoverageAndUnmappedItems(): void
+    {
+        $mysql = new \PDO('sqlite::memory:');
+        $mysql->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $mysql->exec("
+            CREATE TABLE databarang (kode_brng TEXT, nama_brng TEXT, status TEXT);
+            CREATE TABLE satu_sehat_mapping_obat (kode_brng TEXT, obat_code TEXT);
+            CREATE TABLE detail_pemberian_obat (kode_brng TEXT, tgl_perawatan TEXT);
+            CREATE TABLE template_laboratorium (id_template INTEGER, kd_jenis_prw TEXT, Pemeriksaan TEXT);
+            CREATE TABLE jns_perawatan_lab (kd_jenis_prw TEXT, status TEXT);
+            CREATE TABLE satu_sehat_mapping_lab (id_template INTEGER, code TEXT);
+            CREATE TABLE detail_periksa_lab (id_template INTEGER, tgl_periksa TEXT);
+            CREATE TABLE jns_perawatan_radiologi (kd_jenis_prw TEXT, nm_perawatan TEXT, status TEXT);
+            CREATE TABLE satu_sehat_mapping_radiologi (kd_jenis_prw TEXT, code TEXT);
+            CREATE TABLE periksa_radiologi (kd_jenis_prw TEXT, tgl_periksa TEXT);
+            CREATE TABLE poliklinik (kd_poli TEXT, nm_poli TEXT, status TEXT);
+            CREATE TABLE satu_sehat_mapping_lokasi_ralan (kd_poli TEXT, id_lokasi_satusehat TEXT);
+            CREATE TABLE reg_periksa (no_rawat TEXT, kd_poli TEXT, tgl_registrasi TEXT, status_lanjut TEXT);
+            CREATE TABLE kamar (kd_kamar TEXT, kd_bangsal TEXT, statusdata TEXT);
+            CREATE TABLE bangsal (kd_bangsal TEXT, nm_bangsal TEXT);
+            CREATE TABLE satu_sehat_mapping_lokasi_ranap (kd_kamar TEXT, id_lokasi_satusehat TEXT);
+            CREATE TABLE kamar_inap (kd_kamar TEXT, tgl_masuk TEXT);
+            CREATE TABLE pegawai (nik TEXT, stts_aktif TEXT, no_ktp TEXT);
+            CREATE TABLE pemeriksaan_ralan (no_rawat TEXT);
+            CREATE TABLE pemeriksaan_ranap (no_rawat TEXT);
+            CREATE TABLE diagnosa_pasien (no_rawat TEXT);
+        ");
+        $today = date('Y-m-d');
+        $mysql->exec("
+            INSERT INTO databarang VALUES ('O1', 'Paracetamol', '1'), ('O2', 'Vitamin C', '1');
+            INSERT INTO satu_sehat_mapping_obat VALUES ('O1', '920001');
+            INSERT INTO detail_pemberian_obat VALUES ('O2', '{$today}'), ('O2', '{$today}');
+            INSERT INTO pegawai VALUES ('P1', 'AKTIF', '1234567890123456'), ('P2', 'AKTIF', '');
+            INSERT INTO reg_periksa VALUES ('R1', 'U01', '{$today}', 'Ralan'), ('R2', 'U01', '{$today}', 'Ralan');
+            INSERT INTO pemeriksaan_ralan VALUES ('R1'), ('R2');
+            INSERT INTO diagnosa_pasien VALUES ('R1');
+        ");
+        Database::setMysqlForTesting($mysql);
+
+        $res = \SatusehatPanel\Controller\AuditController::mappingGaps();
+        $this->assertTrue($res['success']);
+        $byCat = [];
+        foreach ($res['data']['summary'] as $s) {
+            $byCat[$s['category']] = $s;
+        }
+        $this->assertSame(1, $byCat['obat']['mapped']);
+        $this->assertSame(2, $byCat['obat']['active']);
+        $this->assertSame(50.0, $byCat['obat']['coverage_pct']);
+        $this->assertSame(1, $byCat['praktisi_nik']['mapped']);
+        $this->assertSame(2, $byCat['praktisi_nik']['active']);
+        $this->assertNotEmpty($res['data']['unmapped_top']);
+        $this->assertSame('O2', $res['data']['unmapped_top'][0]['code']);
+        $this->assertSame(2, $res['data']['unmapped_top'][0]['usage_count']);
+        $this->assertSame(2, $res['data']['non_icd_soap_90d']['soap_visits_90d']);
+        $this->assertSame(1, $res['data']['non_icd_soap_90d']['without_icd_90d']);
+        $this->assertSame(50.0, $res['data']['non_icd_soap_90d']['pct_without_icd']);
     }
 }

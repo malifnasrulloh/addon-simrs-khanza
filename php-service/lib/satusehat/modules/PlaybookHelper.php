@@ -62,14 +62,27 @@ final class PlaybookHelper
 
     /**
      * Format MySQL date/datetime into ISO-8601 UTC (`Y-m-d\TH:i:s+00:00`) per SATUSEHAT R4 rules.
+     * Guards against corrupt far-past/future years (e.g., `6201-12-16`) by falling back to $fallbackDate.
      */
     public static function toUtcIso(?string $dateTime, ?string $fallbackDate = null): string
     {
+        $maxYear = (int) gmdate('Y') + 1;
+        $isUsable = static function (string $val) use ($maxYear): bool {
+            if ($val === '' || str_starts_with($val, '0000-00-00')) {
+                return false;
+            }
+            if (preg_match('/^(\d{4})-\d{2}-\d{2}/', $val, $m)) {
+                $y = (int) $m[1];
+                return $y >= 2015 && $y <= $maxYear;
+            }
+            return true;
+        };
+
         $raw = trim((string) ($dateTime ?? ''));
-        if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+        if (!$isUsable($raw)) {
             $raw = trim((string) ($fallbackDate ?? ''));
         }
-        if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+        if (!$isUsable($raw)) {
             return gmdate('Y-m-d\TH:i:s\+00:00');
         }
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw)) {
@@ -218,5 +231,90 @@ final class PlaybookHelper
                 . htmlspecialchars($text, ENT_QUOTES | ENT_XML1, 'UTF-8')
                 . '</div>',
         ];
+    }
+
+    /**
+     * Parse positive bounded float (returns null if outside bounds or non-numeric).
+     */
+    public static function parsePositiveFloat(mixed $val, float $min = 0.0001, float $max = 1000000.0): ?float
+    {
+        $v = self::parseFloat($val);
+        if ($v === null || $v < $min || $v > $max) {
+            return null;
+        }
+        return $v;
+    }
+
+    /**
+     * Build Postman-compliant FamilyMemberHistory (01/02/03/42) from RPK text.
+     */
+    public static function buildFamilyMemberHistory(string $patientId, string $patientName, string $iso, string $rpk): array
+    {
+        $lower = strtolower($rpk);
+        $condCode = ['text' => $rpk];
+        if (str_contains($lower, 'diabetes') || preg_match('/\bdm\b|kencing manis/i', $rpk)) {
+            $condCode['coding'] = [[
+                'system'  => 'http://snomed.info/sct',
+                'code'    => '430679000',
+                'display' => 'Family history of diabetes mellitus type 2',
+            ]];
+        } elseif (str_contains($lower, 'tremor')) {
+            $condCode['coding'] = [[
+                'system'  => 'http://snomed.info/sct',
+                'code'    => '430726002',
+                'display' => 'Family history of tremor',
+            ]];
+        }
+
+        return [
+            'resourceType'    => 'FamilyMemberHistory',
+            'status'          => 'completed',
+            'relationship'    => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-RoleCode', 'code' => 'FAMMEMB', 'display' => 'family member']]],
+            'deceasedBoolean' => false,
+            'patient'         => ['reference' => "Patient/{$patientId}", 'display' => $patientName],
+            'date'            => $iso,
+            'condition'       => [[
+                'code'               => $condCode,
+                'contributedToDeath' => false,
+                'onsetString'        => $rpk,
+            ]],
+        ];
+    }
+
+    /**
+     * Build standard FHIR RiskAssessment (SNOMED 709510001 Assessment of risk for disease).
+     */
+    public static function buildRiskAssessment(
+        string $patientId,
+        string $patientName,
+        string $practitionerId,
+        string $encounterRef,
+        string $iso,
+        string $outcomeText,
+        string $riskLevel = 'moderate',
+        ?string $mitigation = null
+    ): array {
+        $disp = match ($riskLevel) {
+            'high'     => 'High likelihood',
+            'moderate' => 'Moderate likelihood',
+            default    => 'Low likelihood',
+        };
+        $ra = [
+            'resourceType'       => 'RiskAssessment',
+            'status'             => 'final',
+            'code'               => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => '709510001', 'display' => 'Assessment of risk for disease']]],
+            'subject'            => ['reference' => "Patient/{$patientId}", 'display' => $patientName],
+            'encounter'          => ['reference' => $encounterRef],
+            'occurrenceDateTime' => $iso,
+            'performer'          => ['reference' => "Practitioner/{$practitionerId}"],
+            'prediction'         => [[
+                'outcome'         => ['text' => trim($outcomeText) !== '' ? trim($outcomeText) : 'Penilaian Risiko Klinis'],
+                'qualitativeRisk' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/risk-probability', 'code' => $riskLevel, 'display' => $disp]]],
+            ]],
+        ];
+        if ($mitigation !== null && trim($mitigation) !== '') {
+            $ra['mitigation'] = substr(trim($mitigation), 0, 500);
+        }
+        return $ra;
     }
 }

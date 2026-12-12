@@ -40,6 +40,11 @@ final class RouterTest extends TestCase
         $this->assertSame('/api/audit/export', $this->resolve('GET', '/api/audit/export'));
     }
 
+    public function testAuditMappingGapsNotShadowedByCatchAllId(): void
+    {
+        $this->assertSame('/api/audit/mapping-gaps', $this->resolve('GET', '/api/audit/mapping-gaps'));
+    }
+
     public function testAuditIdStillMatchesNumericId(): void
     {
         $this->assertSame('/api/audit/{id}', $this->resolve('GET', '/api/audit/42'));

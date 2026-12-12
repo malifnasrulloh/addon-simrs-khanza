@@ -93,6 +93,7 @@ class SatuSehatConfig
     public readonly bool   $playbookModulesEnabled;
     public readonly bool   $claimModuleEnabled;
     public readonly int    $pharmacySurveyIntervalHours;
+    public readonly int    $priorityRecentDays;
 
     // ─── Webhook Credentials ─────────────────────────────────────────────────
     public readonly string $webhookUser;
@@ -192,6 +193,7 @@ class SatuSehatConfig
         $this->playbookModulesEnabled = $this->get('SATUSEHAT_PLAYBOOK_MODULES_ENABLED', 'true') !== 'false';
         $this->claimModuleEnabled     = $this->get('SATUSEHAT_ENABLE_CLAIM_MODULE', 'false') === 'true';
         $this->pharmacySurveyIntervalHours = max(0, (int) $this->get('SATUSEHAT_PHARMACY_SURVEY_INTERVAL_HOURS', '24'));
+        $this->priorityRecentDays          = max(0, (int) $this->get('SATUSEHAT_PRIORITY_RECENT_DAYS', '7'));
     }
 
     private function get(string $key, string $default = ''): string

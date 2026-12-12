@@ -62,6 +62,9 @@ final class Routes
         $router->add('GET', '/api/audit/export', function () {
             return AuditController::export();
         });
+        $router->add('GET', '/api/audit/mapping-gaps', function () {
+            return AuditController::mappingGaps();
+        });
         $router->add('GET', '/api/audit/{id}', function (array $params) {
             return AuditController::detail((int) $params['id']);
         });

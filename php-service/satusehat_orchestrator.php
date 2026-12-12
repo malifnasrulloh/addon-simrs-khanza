@@ -102,6 +102,9 @@ require_once BASE_DIR . '/lib/satusehat/modules/SmpkDeathModule.php';
 require_once BASE_DIR . '/lib/satusehat/modules/EdukasiModule.php';
 require_once BASE_DIR . '/lib/satusehat/modules/KiaPerinatalModule.php';
 require_once BASE_DIR . '/lib/satusehat/modules/SpecialistAndHaisModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/ClinicalConsentModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/PerioperativeAndMonitoringModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/SpecialistAssessmentsModule.php';
 require_once BASE_DIR . '/lib/satusehat/modules/ClaimBpjsModule.php';
 
 try {
@@ -181,6 +184,9 @@ while (!$shouldStop) {
             new EdukasiModule($db->getMysql(), $db, $stateStore),
             new KiaPerinatalModule($db->getMysql(), $db, $stateStore),
             new SpecialistAndHaisModule($db->getMysql(), $db, $stateStore),
+            new ClinicalConsentModule($db->getMysql(), $config, $stateStore),
+            new PerioperativeAndMonitoringModule($db->getMysql(), $db, $config, $stateStore),
+            new SpecialistAssessmentsModule($db->getMysql(), $db, $stateStore),
         ];
         if ($config->claimModuleEnabled) {
             $modules[] = new ClaimBpjsModule($db->getMysql(), $config, $stateStore);
@@ -191,15 +197,6 @@ while (!$shouldStop) {
     $txExecutor = new BundleTransactionExecutor($client, $db->getMysql(), $stateStore, $log, $config->orgId);
     $p2Batch    = new Phase2BatchDispatcher($client, $stateStore, $log, $config->bundleBatchSize);
 
-    $cursor = new SatuSehatBatchCursor(
-        $db,
-        'fetchPendingVisitsForOrchestrator',
-        [$dateFrom, $dateTo],
-        $config->batchSize,
-        $log,
-        'orchestrator_visits'
-    );
-
     $passStart = microtime(true);
     $visitsProcessed = 0;
     $txSentTotal     = 0;
@@ -208,52 +205,100 @@ while (!$shouldStop) {
     $p2UpdatedTotal  = 0;
     $p2FailedTotal   = 0;
 
-    $log->info("[CYCLE {$cycle}] Scanning visits {$dateFrom}..{$dateTo}");
-
-    foreach ($cursor->batches() as $batch) {
-        $db->ensureMysqlConnected();
-
-        foreach ($batch as $visitRow) {
-            if ($shouldStop) {
-                break 2;
-            }
-            if ($visitLimit > 0 && $visitsProcessed >= $visitLimit) {
-                break 2;
-            }
-
-            $noRawat = (string) ($visitRow['no_rawat'] ?? '');
-            $visitsProcessed++;
-
-            $built = $bundleBuilder->buildForVisit($visitRow, $adapter);
-
-            // Jalur A: Create transaction Bundle
-            if (!empty($built['bundle']['entry'])) {
-                $txRes = $txExecutor->execute($noRawat, $built, $isDryRun);
-                $txSentTotal     += $txRes['sent'];
-                $txIsolatedTotal += $txRes['isolated'];
-                if (!empty($txRes['network_unknown'])) {
-                    $txNetUnknown++;
-                }
-            }
-
-            // Jalur B: Phase 2 delta-hash + batch queue
-            foreach ($built['update_items'] ?? [] as $uItem) {
-                $p2Batch->enqueueIfChanged($uItem);
-            }
-
-            $flushRes = $p2Batch->flushIfReady($isDryRun);
-            $p2UpdatedTotal += $flushRes['updated'];
-            $p2FailedTotal  += $flushRes['failed'];
+    $processWindow = static function (string $winLabel, string $winFrom, string $winTo) use (
+        $cycle,
+        $db,
+        $config,
+        $log,
+        $bundleBuilder,
+        $adapter,
+        $txExecutor,
+        $p2Batch,
+        $isDryRun,
+        $visitLimit,
+        $softMemBytes,
+        &$shouldStop,
+        &$visitsProcessed,
+        &$txSentTotal,
+        &$txIsolatedTotal,
+        &$txNetUnknown,
+        &$p2UpdatedTotal,
+        &$p2FailedTotal
+    ): void {
+        if ($shouldStop || ($visitLimit > 0 && $visitsProcessed >= $visitLimit)) {
+            return;
         }
 
-        $cursor->tick();
+        $cursor = new SatuSehatBatchCursor(
+            $db,
+            'fetchPendingVisitsForOrchestrator',
+            [$winFrom, $winTo],
+            $config->batchSize,
+            $log,
+            "orchestrator_{$winLabel}"
+        );
 
-        if (memory_get_usage(true) >= $softMemBytes) {
-            $log->warning('[ORCHESTRATOR] Soft memory ceiling reached (' . round(memory_get_usage(true) / 1048576, 1) . ' MB) — flushing & exiting cleanly for systemd restart.');
-            $shouldStop = true;
-            break;
+        $log->info("[CYCLE {$cycle}][{$winLabel}] Scanning visits {$winFrom}..{$winTo}");
+
+        foreach ($cursor->batches() as $batch) {
+            $db->ensureMysqlConnected();
+
+            foreach ($batch as $visitRow) {
+                if ($shouldStop) {
+                    break 2;
+                }
+                if ($visitLimit > 0 && $visitsProcessed >= $visitLimit) {
+                    break 2;
+                }
+
+                $noRawat = (string) ($visitRow['no_rawat'] ?? '');
+                $visitsProcessed++;
+
+                $built = $bundleBuilder->buildForVisit($visitRow, $adapter);
+
+                // Jalur A: Create transaction Bundle
+                if (!empty($built['bundle']['entry'])) {
+                    $txRes = $txExecutor->execute($noRawat, $built, $isDryRun);
+                    $txSentTotal     += $txRes['sent'];
+                    $txIsolatedTotal += $txRes['isolated'];
+                    if (!empty($txRes['network_unknown'])) {
+                        $txNetUnknown++;
+                    }
+                }
+
+                // Jalur B: Phase 2 delta-hash + batch queue
+                foreach ($built['update_items'] ?? [] as $uItem) {
+                    $p2Batch->enqueueIfChanged($uItem);
+                }
+
+                $flushRes = $p2Batch->flushIfReady($isDryRun);
+                $p2UpdatedTotal += $flushRes['updated'];
+                $p2FailedTotal  += $flushRes['failed'];
+            }
+
+            $cursor->tick();
+
+            if (memory_get_usage(true) >= $softMemBytes) {
+                $log->warning('[ORCHESTRATOR] Soft memory ceiling reached (' . round(memory_get_usage(true) / 1048576, 1) . ' MB) — flushing & exiting cleanly for systemd restart.');
+                $shouldStop = true;
+                break;
+            }
+        }
+    };
+
+    // Pass A: prioritize recent visits before historical backfill when window is broader
+    if ($config->priorityRecentDays > 0) {
+        $today = date('Y-m-d');
+        $recentStart = date('Y-m-d', strtotime('-' . $config->priorityRecentDays . ' days'));
+        $passAFrom = ($dateFrom !== '' && $dateFrom > $recentStart) ? $dateFrom : $recentStart;
+        $passATo   = ($dateTo !== '' && $dateTo < $today) ? $dateTo : $today;
+        if ($passAFrom <= $passATo && ($passAFrom !== $dateFrom || $passATo !== $dateTo)) {
+            $processWindow('PASS-A:RECENT', $passAFrom, $passATo);
         }
     }
+
+    // Pass B: full configured window backfill / ongoing sync
+    $processWindow('PASS-B:BACKFILL', $dateFrom, $dateTo);
 
     // Flush remaining Phase 2 items
     $finalP2 = $p2Batch->flush($isDryRun);
