@@ -6,3 +6,8 @@ graphify-out/
 AGENTS.md
 tasks/
 workflows/
+docs/
+memory/
+*.md
+.gemini/
+php-service/tests

@@ -97,8 +97,8 @@ final class SmpkDeathModule implements PlaybookModuleInterface
             }
         }
 
-        // 2. Cause of death lines a..d (LOINC 79378-6)
-        foreach (['icd1' => 'a', 'icd2' => 'b', 'icd3' => 'c', 'icd4' => 'd'] as $col => $lineLetter) {
+        // 2. Cause of death lines 1..4 (LOINC 79378-6; 48. SMPK uses valueInteger 1..4)
+        foreach (['icd1' => ['a', 1], 'icd2' => ['b', 2], 'icd3' => ['c', 3], 'icd4' => ['d', 4]] as $col => [$lineLetter, $lineNum]) {
             $val = PlaybookHelper::cleanText($row[$col] ?? null);
             if ($val === null) {
                 continue;
@@ -116,8 +116,8 @@ final class SmpkDeathModule implements PlaybookModuleInterface
                 ['valueString' => $val],
                 null,
                 [[
-                    'code'        => ['coding' => [['system' => 'http://terminology.kemkes.go.id', 'code' => 'line-number', 'display' => 'Line Number']]],
-                    'valueString' => $lineLetter,
+                    'code'         => ['coding' => [['system' => 'http://terminology.kemkes.go.id', 'code' => 'line-number', 'display' => 'Line Number']]],
+                    'valueInteger' => $lineNum,
                 ]]
             );
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', $lkCause, $obsCause);
@@ -144,15 +144,18 @@ final class SmpkDeathModule implements PlaybookModuleInterface
             }
             $comp = [
                 'resourceType' => 'Composition',
+                'identifier'   => [
+                    'system' => "http://sys-ids.kemkes.go.id/composition/{$this->config->orgId}",
+                    'value'  => "{$noRawat}|smpk",
+                ],
                 'status'       => 'final',
                 'type'         => ['coding' => [['system' => 'http://loinc.org', 'code' => '64297-5', 'display' => 'Death certificate']]],
-                'category'     => [['coding' => [['system' => 'http://loinc.org', 'code' => 'LP173421-1', 'display' => 'Report']]]],
                 'title'        => 'Sertifikat Medis Penyebab Kematian (SMPK) - ' . $patientName,
                 'date'         => $iso,
                 'subject'      => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
                 'encounter'    => ['reference' => $encRef],
                 'author'       => [['reference' => "Practitioner/{$perfId}"]],
-                'custodian'    => ['reference' => "Organization/{$this->config->orgId}"],
+                'attester'     => [['mode' => 'legal', 'time' => $iso, 'party' => ['reference' => "Practitioner/{$perfId}"]]],
                 'section'      => $sections,
             ];
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Composition', 'Composition', "{$noRawat}|smpk_comp", $comp);

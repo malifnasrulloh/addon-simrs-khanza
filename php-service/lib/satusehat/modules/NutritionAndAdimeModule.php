@@ -152,8 +152,8 @@ final class NutritionAndAdimeModule implements PlaybookModuleInterface
                 'category'        => [[
                     'coding' => [[
                         'system'  => 'http://terminology.hl7.org/CodeSystem/goal-category',
-                        'code'    => 'dietary',
-                        'display' => 'Dietary',
+                        'code'    => 'nursing',
+                        'display' => 'Nursing',
                     ]],
                 ]],
                 'description' => ['text' => substr($goalText, 0, 500)],
@@ -217,8 +217,8 @@ final class NutritionAndAdimeModule implements PlaybookModuleInterface
                     'type' => [[
                         'coding' => [[
                             'system'  => 'http://snomed.info/sct',
-                            'code'    => '435801000124108',
-                            'display' => 'Therapeutic diet',
+                            'code'    => '435731000124108',
+                            'display' => 'Liquid diet',
                         ]],
                         'text' => $dietNames,
                     ]],

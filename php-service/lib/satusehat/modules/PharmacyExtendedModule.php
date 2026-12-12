@@ -92,6 +92,12 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
                 PlaybookHelper::cleanText($row['cara_pemberian'] ?? null),
             ])));
 
+            $kfaCoding = $this->resolveKfaByMedicationName($namaObat);
+            $medConcept = ['text' => $namaObat];
+            if ($kfaCoding !== null) {
+                $medConcept['coding'] = [$kfaCoding];
+            }
+
             $payload = [
                 'resourceType' => 'MedicationStatement',
                 'status'       => $status,
@@ -102,20 +108,61 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
                         'display' => ucfirst($catCode),
                     ]],
                 ],
-                'medicationCodeableConcept' => [
-                    'text' => $namaObat,
-                ],
-                'subject'           => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
-                'context'           => ['reference' => $encRef],
-                'effectiveDateTime' => $iso,
-                'dateAsserted'      => $iso,
-                'informationSource' => ['reference' => "Practitioner/{$perfId}"],
-                'dosage'            => [['text' => $dosageText]],
-                'note'              => [['text' => "Rekonsiliasi Obat ({$saat}) - Tindak lanjut: " . ($row['tindak_lanjut'] ?? 'Lanjut')]],
+                'medicationCodeableConcept' => $medConcept,
+                'subject'                   => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
+                'context'                   => ['reference' => $encRef],
+                'effectiveDateTime'         => $iso,
+                'dateAsserted'              => $iso,
+                'informationSource'         => ['reference' => "Practitioner/{$perfId}"],
+                'dosage'                    => [['text' => $dosageText]],
+                'note'                      => [['text' => "Rekonsiliasi Obat ({$saat}) - Tindak lanjut: " . ($row['tindak_lanjut'] ?? 'Lanjut')]],
             ];
+            if ($this->orgId !== '') {
+                $payload['identifier'] = [[
+                    'system' => "http://sys-ids.kemkes.go.id/medicationstatement/{$this->orgId}",
+                    'value'  => "{$noRawat}|{$row['no_rekonsiliasi']}|{$idx}",
+                ]];
+            }
             $lk = "{$noRawat}|rekon|{$row['no_rekonsiliasi']}|{$idx}";
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'MedicationStatement', 'MedicationStatement', $lk, $payload);
         }
+    }
+
+    /**
+     * Best-effort lookup of KFA coding from `databarang` + `satu_sehat_mapping_obat`
+     * for free-text medication names in `rekonsiliasi_obat_detail_obat`.
+     */
+    private function resolveKfaByMedicationName(string $namaObat): ?array
+    {
+        $clean = preg_replace('/[^a-z0-9\s]/i', ' ', strtolower(trim($namaObat)));
+        $tokens = array_values(array_filter(preg_split('/\s+/', (string) $clean) ?: [], static function (string $t): bool {
+            return strlen($t) >= 4 && !in_array($t, ['tablet', 'kapsul', 'kaplet', 'sirup', 'injeksi', 'infus', 'salep', 'tetes'], true);
+        }));
+        if ($tokens === []) {
+            return null;
+        }
+        try {
+            $st = $this->mysql->prepare("
+                SELECT m.obat_code, m.obat_display
+                FROM databarang db
+                INNER JOIN satu_sehat_mapping_obat m ON m.kode_brng = db.kode_brng
+                WHERE LOWER(db.nama_brng) LIKE ?
+                  AND m.obat_code IS NOT NULL AND m.obat_code != '' AND m.obat_code != '-'
+                LIMIT 1
+            ");
+            $st->execute(['%' . $tokens[0] . '%']);
+            $m = $st->fetch(\PDO::FETCH_ASSOC);
+            if ($m && !empty($m['obat_code'])) {
+                return [
+                    'system'  => 'http://sys-ids.kemkes.go.id/kfa',
+                    'code'    => trim((string) $m['obat_code']),
+                    'display' => trim((string) ($m['obat_display'] ?? $namaObat)),
+                ];
+            }
+        } catch (\Throwable $e) {
+            // Best-effort lookup; fall back to text-only if schema differs in unit tests
+        }
+        return null;
     }
 
     private function collectMedicationAdministration(
@@ -294,11 +341,11 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
                 'issued'       => $iso,
                 'valueInteger' => max(0, $val),
             ];
-            if ($isPeriod) {
-                $obs['effectivePeriod'] = ['start' => $yearStart, 'end' => $iso];
-            } else {
-                $obs['effectiveDateTime'] = $iso;
-            }
+            // Gateway rejects non-visit Observation without subject/encounter when effectiveDateTime is sent
+            // (Rules 10129/10130), whereas effectivePeriod succeeds on /Observation for both kebutuhan & stok surveys.
+            $obs['effectivePeriod'] = $isPeriod
+                ? ['start' => $yearStart, 'end' => $iso]
+                : ['start' => $iso, 'end' => $iso];
             $out[] = [
                 'local_key' => "pharmacy_survey|{$periodKey}|{$code}",
                 'payload'   => $obs,

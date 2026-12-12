@@ -61,6 +61,10 @@ final class RujukanAndKontrolModule implements PlaybookModuleInterface
             $iso = PlaybookHelper::toUtcIso(trim(($row['tgl_rujuk'] ?? '') . ' ' . ($row['jam'] ?? '08:00:00')), $visit['tgl_registrasi'] ?? null);
             $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['dokter_ktp'] ?? '', $idDokter);
             $targetHosp = PlaybookHelper::cleanText($row['rujuk_ke'] ?? null) ?? 'Faskes Rujukan';
+            $isInpatientRef = stripos((string) ($row['kat_rujuk'] ?? ''), 'inap') !== false;
+            $srCode = $isInpatientRef
+                ? ['system' => 'http://snomed.info/sct', 'code' => '737481003', 'display' => 'Inpatient care management']
+                : ['system' => 'http://snomed.info/sct', 'code' => '737492002', 'display' => 'Outpatient care management'];
             $sr = [
                 'resourceType' => 'ServiceRequest',
                 'status'       => 'active',
@@ -69,13 +73,14 @@ final class RujukanAndKontrolModule implements PlaybookModuleInterface
                     'coding' => [['system' => 'http://snomed.info/sct', 'code' => '3457005', 'display' => 'Patient referral']],
                 ]],
                 'code' => [
-                    'coding' => [['system' => 'http://snomed.info/sct', 'code' => '737492002', 'display' => 'Outpatient care management']],
+                    'coding' => [$srCode],
                     'text'   => "Rujuk ke {$targetHosp}",
                 ],
                 'subject'            => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
                 'encounter'          => ['reference' => $encRef],
                 'occurrenceDateTime' => $iso,
                 'requester'          => ['reference' => "Practitioner/{$perfId}"],
+                'performer'          => [['reference' => "Practitioner/{$perfId}"]],
                 'note'               => [['text' => "Tujuan: {$targetHosp} | Kategori: " . ($row['kat_rujuk'] ?? '-') . " | Diagnosa: " . ($row['keterangan_diagnosa'] ?? '-')]],
             ];
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'ServiceRequest', 'ServiceRequest', "{$noRawat}|rujuk|{$noRujuk}", $sr);
@@ -108,7 +113,7 @@ final class RujukanAndKontrolModule implements PlaybookModuleInterface
                 'encounter'          => ['reference' => $encRef],
                 'occurrenceDateTime' => $iso,
                 'requester'          => ['reference' => "Practitioner/{$idDokter}"],
-                'performer'          => [['reference' => "Organization/{$this->config->orgId}"]],
+                'performer'          => [['reference' => "Practitioner/{$idDokter}"]],
             ];
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'ServiceRequest', 'ServiceRequest', "{$noRawat}|skdp|{$noSurat}", $sr);
         }
@@ -134,7 +139,7 @@ final class RujukanAndKontrolModule implements PlaybookModuleInterface
                 'encounter'          => ['reference' => $encRef],
                 'occurrenceDateTime' => $iso,
                 'requester'          => ['reference' => "Practitioner/{$idDokter}"],
-                'performer'          => [['reference' => "Organization/{$this->config->orgId}"]],
+                'performer'          => [['reference' => "Practitioner/{$idDokter}"]],
                 'reasonCode'         => [['text' => PlaybookHelper::cleanText($row['diagnosa'] ?? null) ?? 'Rawat Inap']],
             ];
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'ServiceRequest', 'ServiceRequest', "{$noRawat}|spri|{$noSurat}", $sr);

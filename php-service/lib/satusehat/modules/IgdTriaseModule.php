@@ -277,22 +277,24 @@ final class IgdTriaseModule implements PlaybookModuleInterface
         if (trim($planText) !== '') {
             $sections[] = [
                 'title' => 'Rencana / Disposisi Triase',
-                'code'  => ['coding' => [['system' => 'http://loinc.org', 'code' => '11302-7', 'display' => 'Emergency department Disposition Narrative']]],
+                'code'  => ['coding' => [['system' => 'http://loinc.org', 'code' => '11302-7', 'display' => 'ED disposition']]],
                 'text'  => PlaybookHelper::xhtmlDiv(trim($planText)),
             ];
         }
 
         $compTriase = [
             'resourceType' => 'Composition',
+            'identifier'   => [
+                'system' => "http://sys-ids.kemkes.go.id/composition/{$this->config->orgId}",
+                'value'  => "{$noRawat}|triase",
+            ],
             'status'       => 'final',
             'type'         => ['coding' => [['system' => 'http://loinc.org', 'code' => '75500-9', 'display' => 'Triage note']]],
-            'category'     => [['coding' => [['system' => 'http://loinc.org', 'code' => 'LP173421-1', 'display' => 'Report']]]],
             'subject'      => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
             'encounter'    => ['reference' => $encRef],
             'date'         => $isoTime,
             'author'       => [['reference' => "Practitioner/{$idPraktisi}"]],
             'title'        => 'Dokumen Triase IGD - ' . $noRawat,
-            'custodian'    => ['reference' => "Organization/{$this->config->orgId}"],
             'section'      => $sections,
         ];
         PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Composition', 'Composition', "{$noRawat}|triage_comp", $compTriase);
@@ -330,7 +332,7 @@ final class IgdTriaseModule implements PlaybookModuleInterface
                     $encRef,
                     'vital-signs',
                     'Vital Signs',
-                    [['system' => 'http://loinc.org', 'code' => '2708-6', 'display' => 'Oxygen saturation in Arterial blood']],
+                    [['system' => 'http://loinc.org', 'code' => '59408-5', 'display' => 'Oxygen saturation in Arterial blood']],
                     $iso,
                     ['valueQuantity' => ['value' => $spo2, 'unit' => '%', 'system' => 'http://unitsofmeasure.org', 'code' => '%']]
                 );

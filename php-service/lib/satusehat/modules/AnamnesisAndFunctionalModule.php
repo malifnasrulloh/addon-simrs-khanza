@@ -80,14 +80,7 @@ final class AnamnesisAndFunctionalModule implements PlaybookModuleInterface
             // FamilyMemberHistory (RPK)
             $rpk = PlaybookHelper::hasMeaningfulClinicalText($row['rpk'] ?? null);
             if ($rpk !== null) {
-                $fmh = [
-                    'resourceType' => 'FamilyMemberHistory',
-                    'status'       => 'completed',
-                    'relationship' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-RoleCode', 'code' => 'FAMMEMB', 'display' => 'family member']]],
-                    'patient'      => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
-                    'date'         => $iso,
-                    'note'         => [['text' => $rpk]],
-                ];
+                $fmh = $this->buildFamilyMemberHistory($idPasien, $patientName, $iso, $rpk);
                 PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'FamilyMemberHistory', 'FamilyMemberHistory', "{$noRawat}|fmh|{$table}", $fmh);
             }
 
@@ -186,14 +179,7 @@ final class AnamnesisAndFunctionalModule implements PlaybookModuleInterface
             if ($cfg['rpk'] !== null) {
                 $rpk = PlaybookHelper::hasMeaningfulClinicalText($row[$cfg['rpk']] ?? null);
                 if ($rpk !== null) {
-                    $fmh = [
-                        'resourceType' => 'FamilyMemberHistory',
-                        'status'       => 'completed',
-                        'relationship' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-RoleCode', 'code' => 'FAMMEMB', 'display' => 'family member']]],
-                        'patient'      => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
-                        'date'         => $iso,
-                        'note'         => [['text' => $rpk]],
-                    ];
+                    $fmh = $this->buildFamilyMemberHistory($idPasien, $patientName, $iso, $rpk);
                     PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'FamilyMemberHistory', 'FamilyMemberHistory', "{$noRawat}|fmh|{$t}", $fmh);
                 }
             }
@@ -352,6 +338,39 @@ final class AnamnesisAndFunctionalModule implements PlaybookModuleInterface
             'prediction'         => [[
                 'outcome'         => ['text' => trim($hasilText) ?: 'Risiko Jatuh'],
                 'qualitativeRisk' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/risk-probability', 'code' => $riskLevel, 'display' => $disp]]],
+            ]],
+        ];
+    }
+
+    private function buildFamilyMemberHistory(string $idPasien, string $patientName, string $iso, string $rpk): array
+    {
+        $lower = strtolower($rpk);
+        $condCode = ['text' => $rpk];
+        if (str_contains($lower, 'diabetes') || preg_match('/\bdm\b|kencing manis/i', $rpk)) {
+            $condCode['coding'] = [[
+                'system'  => 'http://snomed.info/sct',
+                'code'    => '430679000',
+                'display' => 'Family history of diabetes mellitus type 2',
+            ]];
+        } elseif (str_contains($lower, 'tremor')) {
+            $condCode['coding'] = [[
+                'system'  => 'http://snomed.info/sct',
+                'code'    => '430726002',
+                'display' => 'Family history of tremor',
+            ]];
+        }
+
+        return [
+            'resourceType'    => 'FamilyMemberHistory',
+            'status'          => 'completed',
+            'relationship'    => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-RoleCode', 'code' => 'FAMMEMB', 'display' => 'family member']]],
+            'deceasedBoolean' => false,
+            'patient'         => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
+            'date'            => $iso,
+            'condition'       => [[
+                'code'               => $condCode,
+                'contributedToDeath' => false,
+                'onsetString'        => $rpk,
             ]],
         ];
     }

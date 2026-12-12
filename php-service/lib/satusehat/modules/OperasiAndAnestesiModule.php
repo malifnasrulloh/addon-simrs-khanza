@@ -135,9 +135,12 @@ final class OperasiAndAnestesiModule implements PlaybookModuleInterface
 
             $comp = [
                 'resourceType' => 'Composition',
+                'identifier'   => [
+                    'system' => "http://sys-ids.kemkes.go.id/composition/{$this->config->orgId}",
+                    'value'  => "{$noRawat}|op|{$idx}",
+                ],
                 'status'       => 'final',
                 'type'         => ['coding' => [['system' => 'http://loinc.org', 'code' => '11504-8', 'display' => 'Surgical operation note']]],
-                'category'     => [['coding' => [['system' => 'http://loinc.org', 'code' => 'LP173421-1', 'display' => 'Report']]]],
                 'title'        => 'Laporan Operasi ' . $opName,
                 'date'         => $endIso,
                 'subject'      => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],

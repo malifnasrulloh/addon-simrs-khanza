@@ -21,6 +21,7 @@ final class ResumeMedisModule
         }
 
         $isRanap = $row['_source'] === 'resume_pasien_ranap';
+        $existingType = (string) ($payload['type']['coding'][0]['code'] ?? '');
         if ($isRanap) {
             $payload['type'] = [
                 'coding' => [[
@@ -29,7 +30,7 @@ final class ResumeMedisModule
                     'display' => 'Hospital Discharge summary',
                 ]],
             ];
-        } else {
+        } elseif ($existingType !== '97663-9') {
             $payload['type'] = [
                 'coding' => [[
                     'system'  => 'http://loinc.org',
