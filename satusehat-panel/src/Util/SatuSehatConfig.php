@@ -90,6 +90,9 @@ class SatuSehatConfig
      * Env: SATUSEHAT_SQLITE_SYNC
      */
     public readonly string $sqliteSync;
+    public readonly bool   $playbookModulesEnabled;
+    public readonly bool   $claimModuleEnabled;
+    public readonly int    $pharmacySurveyIntervalHours;
 
     // ─── Webhook Credentials ─────────────────────────────────────────────────
     public readonly string $webhookUser;
@@ -186,6 +189,9 @@ class SatuSehatConfig
         $this->maxRps           = max(0.0, (float) $this->get('SATUSEHAT_MAX_RPS', '0'));
         $this->bundleBatchSize  = max(1, min(100, (int) $this->get('SATUSEHAT_BUNDLE_BATCH_SIZE', '25')));
         $this->sqliteSync       = strtoupper($this->get('SATUSEHAT_SQLITE_SYNC', 'NORMAL'));
+        $this->playbookModulesEnabled = $this->get('SATUSEHAT_PLAYBOOK_MODULES_ENABLED', 'true') !== 'false';
+        $this->claimModuleEnabled     = $this->get('SATUSEHAT_ENABLE_CLAIM_MODULE', 'false') === 'true';
+        $this->pharmacySurveyIntervalHours = max(0, (int) $this->get('SATUSEHAT_PHARMACY_SURVEY_INTERVAL_HOURS', '24'));
     }
 
     private function get(string $key, string $default = ''): string

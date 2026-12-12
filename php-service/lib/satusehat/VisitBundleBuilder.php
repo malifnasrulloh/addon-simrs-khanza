@@ -10,49 +10,80 @@ declare(strict_types=1);
 final class VisitBundleBuilder
 {
     public const RESOURCE_DEPENDENCY_ORDER = [
+        'RelatedPerson',
+        'Coverage',
         'EpisodeOfCare',
         'Encounter',
+        'Account',
         'Medication',
+        'Device',
         'ServiceRequest',
         'Specimen',
         'Condition',
+        'FamilyMemberHistory',
         'Observation',
         'ObservationTTV',
         'Procedure',
         'AllergyIntolerance',
         'MedicationRequest',
+        'DeviceRequest',
         'Immunization',
         'MedicationDispense',
+        'MedicationAdministration',
         'MedicationStatement',
+        'DeviceDispense',
+        'DeviceUseStatement',
         'NutritionOrder',
         'DiagnosticReport',
         'QuestionnaireResponse',
-        'ClinicalImpression',
+        'Goal',
         'CarePlan',
+        'RiskAssessment',
+        'ClinicalImpression',
         'ImagingStudy',
+        'DocumentReference',
+        'ChargeItem',
+        'Invoice',
+        'Claim',
         'Composition',
+        'Consent',
+        'Provenance',
+        'Task',
     ];
 
     public const RESOURCE_PREREQUISITES = [
-        'Condition'             => ['Encounter'],
-        'Procedure'             => ['Encounter'],
-        'AllergyIntolerance'    => ['Encounter'],
-        'Observation'           => ['Encounter'],
-        'ObservationTTV'        => ['Encounter'],
-        'MedicationRequest'     => ['Encounter'],
-        'MedicationDispense'    => ['Encounter', 'MedicationRequest'],
-        'MedicationStatement'   => ['Encounter'],
-        'NutritionOrder'        => ['Encounter'],
-        'ServiceRequest'        => ['Encounter'],
-        'Specimen'              => ['Encounter', 'ServiceRequest'],
-        'DiagnosticReport'      => ['Encounter', 'ServiceRequest'],
-        'Immunization'          => ['Encounter'],
-        'CarePlan'              => ['Encounter'],
-        'ClinicalImpression'    => ['Encounter'],
-        'QuestionnaireResponse' => ['Encounter'],
-        'ImagingStudy'          => ['Encounter', 'ServiceRequest'],
-        'Composition'           => ['Encounter'],
-        'EpisodeOfCare'         => ['Encounter'],
+        'Condition'                => ['Encounter'],
+        'FamilyMemberHistory'      => ['Encounter'],
+        'Procedure'                => ['Encounter'],
+        'AllergyIntolerance'       => ['Encounter'],
+        'Observation'              => ['Encounter'],
+        'ObservationTTV'           => ['Encounter'],
+        'MedicationRequest'        => ['Encounter'],
+        'MedicationDispense'       => ['Encounter', 'MedicationRequest'],
+        'MedicationAdministration' => ['Encounter'],
+        'MedicationStatement'      => ['Encounter'],
+        'NutritionOrder'           => ['Encounter'],
+        'ServiceRequest'           => ['Encounter'],
+        'Specimen'                 => ['Encounter', 'ServiceRequest'],
+        'DiagnosticReport'         => ['Encounter', 'ServiceRequest'],
+        'Immunization'             => ['Encounter'],
+        'Goal'                     => ['Encounter'],
+        'CarePlan'                 => ['Encounter'],
+        'RiskAssessment'           => ['Encounter'],
+        'ClinicalImpression'       => ['Encounter'],
+        'QuestionnaireResponse'    => ['Encounter'],
+        'ImagingStudy'             => ['Encounter', 'ServiceRequest'],
+        'DocumentReference'        => ['Encounter'],
+        'DeviceRequest'            => ['Encounter'],
+        'DeviceDispense'           => ['Encounter'],
+        'DeviceUseStatement'       => ['Encounter'],
+        'Account'                  => ['Coverage'],
+        'ChargeItem'               => ['Encounter', 'Account'],
+        'Invoice'                  => ['Account'],
+        'Claim'                    => ['Encounter', 'Coverage'],
+        'Composition'              => ['Encounter'],
+        'EpisodeOfCare'            => ['Encounter'],
+        'Task'                     => ['Encounter'],
     ];
 
     /**
@@ -143,8 +174,9 @@ final class VisitBundleBuilder
             $uuid = self::genUuid();
             $persistKeys = $item['persist_keys'] ?? [];
             $keyMap = is_array($persistKeys['keys'] ?? null) ? $persistKeys['keys'] : [];
+            $localKey = (string) ($item['local_key'] ?? $noRawat);
 
-            $registry->register($fhirType, $uuid, $keyMap);
+            $registry->register($fhirType, $uuid, $keyMap, $localKey);
 
             $entries[] = [
                 'fullUrl'  => 'urn:uuid:' . $uuid,
@@ -218,6 +250,14 @@ final class VisitBundleBuilder
                     $id = $m[2];
                     if ($registry->hasUuid($id)) {
                         $value = 'urn:uuid:' . $id;
+                    } elseif (str_starts_with($id, 'ref:')) {
+                        $targetLocalKey = substr($id, 4);
+                        $uuid = $registry->resolveLocalKey($type, $targetLocalKey);
+                        if ($uuid !== null) {
+                            $value = 'urn:uuid:' . $uuid;
+                        } else {
+                            $warnings[] = "{$value} tidak ditemukan di entri bundle";
+                        }
                     } elseif (($id === '' || $id === '-') && $registry->count($type) > 0) {
                         $uuid = $registry->resolve($type, $contextKeys);
                         if ($uuid !== null) {

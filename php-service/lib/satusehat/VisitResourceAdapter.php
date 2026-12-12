@@ -17,19 +17,32 @@ final class VisitResourceAdapter
     private Logger $log;
     private OrchestratorStateStore $stateStore;
     private ?SatuSehatAllergyDictionary $allergyDict = null;
+    /** @var list<PlaybookModuleInterface> */
+    private array $modules = [];
 
     public function __construct(
         \PDO $mysql,
         SatuSehatDatabase $db,
         SatuSehatConfig $config,
         Logger $log,
-        OrchestratorStateStore $stateStore
+        OrchestratorStateStore $stateStore,
+        array $modules = []
     ) {
         $this->mysql = $mysql;
         $this->db = $db;
         $this->config = $config;
         $this->log = $log;
         $this->stateStore = $stateStore;
+        foreach ($modules as $mod) {
+            if ($mod instanceof PlaybookModuleInterface) {
+                $this->modules[] = $mod;
+            }
+        }
+    }
+
+    public function registerModule(PlaybookModuleInterface $module): void
+    {
+        $this->modules[] = $module;
     }
 
     /**
@@ -133,8 +146,20 @@ final class VisitResourceAdapter
         $this->collectClinicalImpressions($visitCtx, $idPasien, $idDokter, $routeItem);
         $this->collectImmunizations($visitCtx, $idPasien, $idDokter, $routeItem);
         $this->collectMedicationFamily($visitCtx, $idPasien, $idDokter, $existingParentIds, $routeItem);
+        $this->collectNutritionOrders($visitCtx, $idPasien, $idDokter, $routeItem);
         $this->collectLabAndRad($visitCtx, $idPasien, $idDokter, $existingParentIds, $routeItem, $warnings);
         $this->collectQuestionnaireResponses($visitCtx, $idPasien, $idDokter, $routeItem);
+
+        // Execute 2026/2027 Playbook Modules safely (isolated per module so partial schema differences never drop core visits)
+        foreach ($this->modules as $module) {
+            try {
+                $module->collect($visitCtx, $idPasien, $idDokter, $existingParentIds, $routeItem);
+            } catch (\Throwable $e) {
+                $warnings[] = "Module {$module->moduleKey()} error ({$noRawat}): " . $e->getMessage();
+                $this->log->warning("[MODULE:{$module->moduleKey()}] {$noRawat}: " . $e->getMessage());
+            }
+        }
+
         $this->collectComposition($visitCtx, $idPasien, $idDokter, $createItems, $routeItem);
 
         return [
@@ -161,11 +186,35 @@ final class VisitResourceAdapter
                     (SELECT CONCAT(pn2.tgl_perawatan, ' ', pn2.jam_rawat)
                      FROM pemeriksaan_ranap pn2
                      WHERE pn2.no_rawat = ?
-                     ORDER BY pn2.tgl_perawatan DESC, pn2.jam_rawat DESC LIMIT 1) AS waktu_perawatan_ranap
+                     ORDER BY pn2.tgl_perawatan DESC, pn2.jam_rawat DESC LIMIT 1) AS waktu_perawatan_ranap,
+                    ki_last.kd_kamar AS ki_kd_kamar,
+                    k_last.kd_bangsal AS ki_kd_bangsal,
+                    b_last.nm_bangsal AS ki_nm_bangsal,
+                    ki_last.stts_pulang AS ki_stts_pulang,
+                    ki_last.tgl_masuk AS ki_tgl_masuk,
+                    ki_last.jam_masuk AS ki_jam_masuk,
+                    ki_last.tgl_keluar AS ki_tgl_keluar,
+                    ki_last.jam_keluar AS ki_jam_keluar,
+                    pm.tanggal AS mati_tanggal,
+                    pm.jam AS mati_jam,
+                    pm.temp_meninggal AS mati_tempat,
+                    ti.alasan_kedatangan AS igd_alasan_kedatangan,
+                    ti.kode_kasus AS igd_kode_kasus
                 FROM reg_periksa rp
                 LEFT JOIN nota_jalan nj ON nj.no_rawat = rp.no_rawat
                 LEFT JOIN nota_inap ni ON ni.no_rawat = rp.no_rawat
+                LEFT JOIN kamar_inap ki_last ON ki_last.no_rawat = rp.no_rawat
+                    AND ki_last.tgl_masuk = (
+                        SELECT MAX(ki2.tgl_masuk) FROM kamar_inap ki2 WHERE ki2.no_rawat = rp.no_rawat
+                    )
+                LEFT JOIN kamar k_last ON k_last.kd_kamar = ki_last.kd_kamar
+                LEFT JOIN bangsal b_last ON b_last.kd_bangsal = k_last.kd_bangsal
+                LEFT JOIN pasien_mati pm ON pm.no_rkm_medis = rp.no_rkm_medis
+                    AND pm.tanggal >= rp.tgl_registrasi
+                    AND pm.tanggal <= DATE_ADD(rp.tgl_registrasi, INTERVAL 60 DAY)
+                LEFT JOIN data_triase_igd ti ON ti.no_rawat = rp.no_rawat
                 WHERE rp.no_rawat = ?
+                ORDER BY ki_last.jam_masuk DESC
                 LIMIT 1
             ");
             $stmt->execute([$noRawat, $noRawat, $noRawat]);
@@ -174,6 +223,10 @@ final class VisitResourceAdapter
                 $row['tgl_keluar'] = $ext['tgl_keluar_nota'];
                 $row['jam_keluar'] = $ext['jam_keluar_nota'] ?: ($row['jam_keluar'] ?? '00:00:00');
                 $row['waktu_pulang'] = trim($row['tgl_keluar'] . ' ' . $row['jam_keluar']);
+            } elseif (!empty($ext['ki_tgl_keluar']) && $ext['ki_tgl_keluar'] !== '0000-00-00') {
+                $row['tgl_keluar'] = $ext['ki_tgl_keluar'];
+                $row['jam_keluar'] = $ext['ki_jam_keluar'] ?: '00:00:00';
+                $row['waktu_pulang'] = trim($row['tgl_keluar'] . ' ' . $row['jam_keluar']);
             } elseif (!empty($row['tgl_keluar'])) {
                 $row['waktu_pulang'] = trim($row['tgl_keluar'] . ' ' . ($row['jam_keluar'] ?? '00:00:00'));
             }
@@ -181,6 +234,19 @@ final class VisitResourceAdapter
             $row['waktu_perawatan'] = $isRanap
                 ? ($ext['waktu_perawatan_ranap'] ?: ($ext['waktu_perawatan_ralan'] ?? null))
                 : ($ext['waktu_perawatan_ralan'] ?? null);
+            $row['kd_bangsal'] = $ext['ki_kd_bangsal'] ?? ($row['kd_bangsal'] ?? '');
+            $row['nm_bangsal'] = $ext['ki_nm_bangsal'] ?? ($row['nm_bangsal'] ?? '');
+            $row['stts_pulang'] = $ext['ki_stts_pulang'] ?? '';
+            $row['igd_alasan_kedatangan'] = $ext['igd_alasan_kedatangan'] ?? '';
+            $row['igd_kode_kasus'] = $ext['igd_kode_kasus'] ?? '';
+            $row['mati_tanggal'] = $ext['mati_tanggal'] ?? null;
+            $row['mati_jam'] = $ext['mati_jam'] ?? null;
+            $row['mati_tempat'] = $ext['mati_tempat'] ?? '';
+            $tempMati = strtolower((string) ($row['mati_tempat'] ?? ''));
+            $sttsReg = strtolower((string) ($row['stts'] ?? ''));
+            $sttsPulang = strtolower((string) ($row['stts_pulang'] ?? ''));
+            $row['is_dead'] = !empty($row['mati_tanggal']) || $sttsReg === 'meninggal' || $sttsPulang === 'meninggal';
+            $row['is_doa'] = str_contains($tempMati, 'doa');
         } catch (\Throwable $e) {
             // Best-effort enrichment
         }
@@ -195,6 +261,36 @@ final class VisitResourceAdapter
 
         $diagnoses = $this->db->fetchDiagnoses($noRawat);
         $hasDischarge = !empty($row['tgl_keluar']);
+        $isDoa = !empty($row['is_doa']);
+        $serviceType = ServiceTypeTerminology::codingDetailed(
+            (string) ($row['kd_poli'] ?? ''),
+            (string) ($row['status_lanjut'] ?? 'Ralan'),
+            (string) ($row['nm_poli'] ?? ''),
+            (string) ($row['kd_bangsal'] ?? ''),
+            $isDoa,
+            (string) ($row['nm_bangsal'] ?? '')
+        );
+
+        $applyPlaybookEncounterFields = function (array $payload, string $status) use ($row, $serviceType, $isDoa): array {
+            $payload['serviceType'] = $serviceType;
+            if ($isDoa) {
+                $payload['reasonCode'] = [[
+                    'coding' => [[
+                        'system'  => 'http://snomed.info/sct',
+                        'code'    => '63238001',
+                        'display' => 'Dead on arrival at hospital',
+                    ]],
+                    'text' => 'Dead on arrival at hospital',
+                ]];
+            }
+            if ($status === 'finished') {
+                $disp = $this->resolveDischargeDisposition($row);
+                if ($disp !== null) {
+                    $payload['hospitalization']['dischargeDisposition'] = $disp;
+                }
+            }
+            return $payload;
+        };
 
         if ($existingId === '' || $existingId === '-') {
             $status = $isRanap ? 'in-progress' : 'arrived';
@@ -209,6 +305,7 @@ final class VisitResourceAdapter
                 '',
                 $idEoc
             );
+            $payload = $applyPlaybookEncounterFields($payload, $status);
             $routeItem('Encounter', $noRawat, '', [
                 'table'  => 'satu_sehat_encounter',
                 'id_col' => 'id_encounter',
@@ -237,10 +334,19 @@ final class VisitResourceAdapter
             $existingId,
             $idEoc
         );
+        $payload = $applyPlaybookEncounterFields($payload, $targetStatus);
 
         $boundaries = SatuSehatPayloadBuilder::resolveEncounterBoundaries($row);
         $statusHistory = SatuSehatPayloadBuilder::buildEncounterStatusHistory($boundaries, $targetStatus);
         $ops = [['op' => 'replace', 'path' => '/status', 'value' => $targetStatus]];
+        $ops[] = ['op' => 'replace', 'path' => '/serviceType', 'value' => $serviceType];
+        if (!empty($payload['hospitalization']['dischargeDisposition'])) {
+            $ops[] = [
+                'op'    => 'replace',
+                'path'  => '/hospitalization',
+                'value' => $payload['hospitalization'],
+            ];
+        }
         $endTime = $targetStatus === 'finished' ? $boundaries['t2'] : $boundaries['t1'];
         if ($endTime !== null) {
             $ops[] = ['op' => 'replace', 'path' => '/period/end', 'value' => $endTime];
@@ -258,6 +364,51 @@ final class VisitResourceAdapter
             'id_col' => 'id_encounter',
             'keys'   => ['no_rawat' => $noRawat],
         ], $payload, $ops);
+    }
+
+    /**
+     * Map Khanza discharge flags into SATUSEHAT hospitalization.dischargeDisposition
+     * (HL7 discharge-disposition for home/oth, Kemkes CodeSystem for exp-lt48h/exp-gt48h).
+     */
+    private function resolveDischargeDisposition(array $row): ?array
+    {
+        if (!empty($row['is_dead'])) {
+            $startTs = strtotime(trim(($row['tgl_registrasi'] ?? '') . ' ' . ($row['jam_reg'] ?? '00:00:00')));
+            $endStr = !empty($row['mati_tanggal'])
+                ? trim($row['mati_tanggal'] . ' ' . ($row['mati_jam'] ?? '00:00:00'))
+                : ($row['waktu_pulang'] ?? '');
+            $endTs = $endStr !== '' ? strtotime($endStr) : false;
+            $hours = ($startTs !== false && $endTs !== false) ? max(0.0, ($endTs - $startTs) / 3600.0) : 0.0;
+            $code = $hours >= 48.0 ? 'exp-gt48h' : 'exp-lt48h';
+            $disp = $hours >= 48.0 ? 'Meninggal >48 jam' : 'Meninggal <48 jam';
+            return [
+                'coding' => [[
+                    'system'  => 'http://terminology.kemkes.go.id/CodeSystem/discharge-disposition',
+                    'code'    => $code,
+                    'display' => $disp,
+                ]],
+            ];
+        }
+
+        $sttsPulang = strtolower(trim((string) ($row['stts_pulang'] ?? '')));
+        $sttsReg = strtolower(trim((string) ($row['stts'] ?? '')));
+        if ($sttsReg === 'dirujuk' || str_contains($sttsPulang, 'rujuk') || str_contains($sttsPulang, 'pindah') || str_contains($sttsPulang, 'aps') || str_contains($sttsPulang, 'paksa') || str_contains($sttsPulang, 'permintaan sendiri') || $sttsReg === 'pulang paksa' || $sttsPulang === 'lain-lain') {
+            return [
+                'coding' => [[
+                    'system'  => 'http://terminology.hl7.org/CodeSystem/discharge-disposition',
+                    'code'    => 'oth',
+                    'display' => 'Other',
+                ]],
+            ];
+        }
+
+        return [
+            'coding' => [[
+                'system'  => 'http://terminology.hl7.org/CodeSystem/discharge-disposition',
+                'code'    => 'home',
+                'display' => 'Home',
+            ]],
+        ];
     }
 
     private function collectConditions(array $visit, string $idPasien, string $idDokter, callable $routeItem): void
@@ -1155,6 +1306,65 @@ final class VisitResourceAdapter
         }
     }
 
+    private function collectNutritionOrders(array $visit, string $idPasien, string $idDokter, callable $routeItem): void
+    {
+        $noRawat = $visit['no_rawat'];
+        try {
+            $stmt = $this->mysql->prepare("
+                SELECT ca.no_rawat, ca.tanggal AS tanggal_adime, ca.intervensi, ca.instruksi, ca.diagnosis,
+                       COALESCE(pg_gizi.no_ktp, '') AS ktppraktisi,
+                       IFNULL(ssn.id_nutritionorder, '') AS id_nutritionorder,
+                       sse.id_encounter,
+                       d.nama_diet
+                FROM catatan_adime_gizi ca
+                LEFT JOIN pegawai pg_gizi ON ca.nip = pg_gizi.nik
+                LEFT JOIN satu_sehat_encounter sse ON sse.no_rawat = ca.no_rawat
+                LEFT JOIN satu_sehat_nutritionorder ssn ON ssn.no_rawat = ca.no_rawat AND ssn.tanggal = ca.tanggal
+                LEFT JOIN detail_beri_diet dbd ON dbd.no_rawat = ca.no_rawat AND dbd.tanggal = DATE(ca.tanggal)
+                LEFT JOIN diet d ON dbd.kd_diet = d.kd_diet
+                WHERE ca.no_rawat = ?
+            ");
+            $stmt->execute([$noRawat]);
+            $grouped = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $k = (string) ($r['tanggal_adime'] ?? '');
+                if (!isset($grouped[$k])) {
+                    $grouped[$k] = $r;
+                    $grouped[$k]['_diets'] = [];
+                }
+                $dn = trim((string) ($r['nama_diet'] ?? ''));
+                if ($dn !== '') {
+                    $grouped[$k]['_diets'][$dn] = true;
+                }
+            }
+            foreach ($grouped as $row) {
+                $row['nama_diet'] = implode('; ', array_keys($row['_diets']));
+                unset($row['_diets']);
+                $ctx = array_merge($visit, $row);
+                $idPraktisi = PlaybookHelper::resolvePractitionerId($this->db, $row['ktppraktisi'] ?? '', $idDokter);
+                $existingId = trim((string) ($row['id_nutritionorder'] ?? ''));
+                $payload = SatuSehatPayloadBuilder::nutritionOrder(
+                    $this->config->orgId,
+                    $ctx,
+                    $idPasien,
+                    $idPraktisi,
+                    $existingId
+                );
+                if (!is_array($payload)) {
+                    continue;
+                }
+                $lk = "nutrition|{$noRawat}|{$row['tanggal_adime']}";
+                $routeItem('NutritionOrder', $lk, $existingId, [
+                    'table'  => 'satu_sehat_nutritionorder',
+                    'id_col' => 'id_nutritionorder',
+                    'keys'   => ['no_rawat' => $noRawat, 'tanggal' => $row['tanggal_adime']],
+                ], $payload, null);
+            }
+        } catch (\Throwable $e) {
+            $this->log->debug("[ADAPTER] NutritionOrder skipped for {$noRawat}: " . $e->getMessage());
+        }
+    }
+
     private function collectQuestionnaireResponses(array $visit, string $idPasien, string $idDokter, callable $routeItem): void
     {
         $noRawat = $visit['no_rawat'];
@@ -1226,6 +1436,9 @@ final class VisitResourceAdapter
                 $existingId,
                 'final'
             );
+            if (class_exists('ResumeMedisModule')) {
+                $payload = ResumeMedisModule::enrichCompositionPayload($this->mysql, $noRawat, $payload);
+            }
             $routeItem('Composition', $noRawat, $existingId, [
                 'table'  => 'satu_sehat_composition',
                 'id_col' => 'id_composition',

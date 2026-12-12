@@ -89,6 +89,20 @@ require_once BASE_DIR . '/lib/satusehat/VisitBundleBuilder.php';
 require_once BASE_DIR . '/lib/satusehat/VisitResourceAdapter.php';
 require_once BASE_DIR . '/lib/satusehat/BundleTransactionExecutor.php';
 require_once BASE_DIR . '/lib/satusehat/Phase2BatchDispatcher.php';
+require_once BASE_DIR . '/lib/satusehat/modules/PlaybookModuleInterface.php';
+require_once BASE_DIR . '/lib/satusehat/modules/PlaybookHelper.php';
+require_once BASE_DIR . '/lib/satusehat/modules/IgdTriaseModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/AnamnesisAndFunctionalModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/NutritionAndAdimeModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/PharmacyExtendedModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/OperasiAndAnestesiModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/ResumeMedisModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/RujukanAndKontrolModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/SmpkDeathModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/EdukasiModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/KiaPerinatalModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/SpecialistAndHaisModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/ClaimBpjsModule.php';
 
 try {
     $config = new SatuSehatConfig(BASE_DIR . '/.env');
@@ -152,7 +166,28 @@ while (!$shouldStop) {
         $dateTo   = $config->dateTo;
     }
 
-    $adapter    = new VisitResourceAdapter($db->getMysql(), $db, $config, $log, $stateStore);
+    $modules = [];
+    $pharmacyModule = null;
+    if ($config->playbookModulesEnabled) {
+        $pharmacyModule = new PharmacyExtendedModule($db->getMysql(), $db, $stateStore);
+        $modules = [
+            new IgdTriaseModule($db->getMysql(), $db, $config, $stateStore),
+            new AnamnesisAndFunctionalModule($db->getMysql(), $db, $stateStore),
+            new NutritionAndAdimeModule($db->getMysql(), $db, $stateStore),
+            $pharmacyModule,
+            new OperasiAndAnestesiModule($db->getMysql(), $db, $config, $stateStore),
+            new RujukanAndKontrolModule($db->getMysql(), $db, $config, $stateStore),
+            new SmpkDeathModule($db->getMysql(), $db, $config, $stateStore),
+            new EdukasiModule($db->getMysql(), $db, $stateStore),
+            new KiaPerinatalModule($db->getMysql(), $db, $stateStore),
+            new SpecialistAndHaisModule($db->getMysql(), $db, $stateStore),
+        ];
+        if ($config->claimModuleEnabled) {
+            $modules[] = new ClaimBpjsModule($db->getMysql(), $config, $stateStore);
+        }
+    }
+
+    $adapter    = new VisitResourceAdapter($db->getMysql(), $db, $config, $log, $stateStore, $modules);
     $txExecutor = new BundleTransactionExecutor($client, $db->getMysql(), $stateStore, $log, $config->orgId);
     $p2Batch    = new Phase2BatchDispatcher($client, $stateStore, $log, $config->bundleBatchSize);
 
@@ -225,6 +260,49 @@ while (!$shouldStop) {
     $p2UpdatedTotal += $finalP2['updated'];
     $p2FailedTotal  += $finalP2['failed'];
     $p2SkippedTotal  = $p2Batch->getSkippedCount();
+
+    // Non-visit SIRS 2026 Pharmacy Stock/Need survey metrics (periodic / monthly deduped)
+    if ($pharmacyModule !== null && $config->pharmacySurveyIntervalHours > 0) {
+        try {
+            $lastRun = (int) ($stateStore->getModuleResourceId('pharmacy_survey_meta', 'last_run_ts') ?? '0');
+            if ((time() - $lastRun) >= ($config->pharmacySurveyIntervalHours * 3600)) {
+                $pracNiks = $db->getMysql()->query("SELECT no_ktp FROM pegawai WHERE CHAR_LENGTH(TRIM(no_ktp)) = 16 LIMIT 5")->fetchAll(\PDO::FETCH_COLUMN);
+                $defaultPrac = '';
+                foreach ($pracNiks as $nk) {
+                    $pid = $db->getIhsPractitioner((string) $nk);
+                    if ($pid !== null && trim($pid) !== '' && trim($pid) !== '-') {
+                        $defaultPrac = trim($pid);
+                        break;
+                    }
+                }
+                if ($defaultPrac !== '') {
+                    $surveys = $pharmacyModule->collectPharmacySurveyPayloads($defaultPrac);
+                    $survSent = 0;
+                    foreach ($surveys as $sv) {
+                        $lk = $sv['local_key'];
+                        if ($stateStore->getModuleResourceId('pharmacy_survey', $lk) !== null) {
+                            continue;
+                        }
+                        if ($isDryRun) {
+                            $survSent++;
+                            continue;
+                        }
+                        $resSv = $client->post('/Observation', $sv['payload']);
+                        if (!empty($resSv['success']) && !empty($resSv['data']['id'])) {
+                            $stateStore->saveModuleResourceId('pharmacy_survey', $lk, 'Observation', (string) $resSv['data']['id']);
+                            $survSent++;
+                        }
+                    }
+                    if (!$isDryRun) {
+                        $stateStore->saveModuleResourceId('pharmacy_survey_meta', 'last_run_ts', 'Meta', (string) time());
+                    }
+                    $log->info("[PHARMACY SURVEY] Processed " . count($surveys) . " metrics ({$survSent} " . ($isDryRun ? 'would send' : 'sent') . ")");
+                }
+            }
+        } catch (\Throwable $e) {
+            $log->warning('[PHARMACY SURVEY] ' . $e->getMessage());
+        }
+    }
 
     $stateStore->checkpointWal();
 

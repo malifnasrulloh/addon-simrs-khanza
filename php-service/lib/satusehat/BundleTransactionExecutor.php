@@ -286,6 +286,23 @@ final class BundleTransactionExecutor
 
     private function persistId(array $persistKeys, string $satusehatId): void
     {
+        // Playbook modules without a MySQL satu_sehat_* table persist into SQLite
+        if (!empty($persistKeys['sqlite_module']) && is_string($persistKeys['sqlite_module'])) {
+            $sqliteKey = (string) ($persistKeys['sqlite_key'] ?? '');
+            $sqliteType = (string) ($persistKeys['sqlite_type'] ?? 'Resource');
+            if ($sqliteKey !== '') {
+                $this->stateStore->saveModuleResourceId(
+                    $persistKeys['sqlite_module'],
+                    $sqliteKey,
+                    $sqliteType,
+                    $satusehatId
+                );
+            }
+            if (empty($persistKeys['table'])) {
+                return;
+            }
+        }
+
         $table = $persistKeys['table'] ?? '';
         $idCol = $persistKeys['id_col'] ?? '';
         $keys  = $persistKeys['keys'] ?? [];

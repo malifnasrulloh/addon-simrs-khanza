@@ -12,9 +12,12 @@ final class BundleReferenceRegistry
     /** @var array<string, list<array{uuid:string, keys:array, keyHash:string}>> */
     private array $entries = [];
 
+    /** @var array<string, string> "{resourceType}|{localKey}" => uuid */
+    private array $byLocalKey = [];
+
     private array $unresolved = [];
 
-    public function register(string $resourceType, string $uuid, array $persistKeys = []): void
+    public function register(string $resourceType, string $uuid, array $persistKeys = [], string $localKey = ''): void
     {
         $norm = self::normalizeKeys($persistKeys);
         $this->entries[$resourceType][] = [
@@ -22,6 +25,14 @@ final class BundleReferenceRegistry
             'keys'    => $norm,
             'keyHash' => self::hashKeys($norm),
         ];
+        if ($localKey !== '') {
+            $this->byLocalKey[$resourceType . '|' . $localKey] = $uuid;
+        }
+    }
+
+    public function resolveLocalKey(string $resourceType, string $localKey): ?string
+    {
+        return $this->byLocalKey[$resourceType . '|' . $localKey] ?? null;
     }
 
     public function count(string $resourceType): int

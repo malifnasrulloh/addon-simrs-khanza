@@ -64,6 +64,17 @@ class OrchestratorStateStore
                 updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )"
         );
+
+        $this->sqlite->exec(
+            "CREATE TABLE IF NOT EXISTS playbook_resource_ids (
+                module_key    TEXT NOT NULL,
+                local_key     TEXT NOT NULL,
+                resource_type TEXT NOT NULL,
+                satusehat_id  TEXT NOT NULL,
+                updated_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (module_key, local_key)
+            )"
+        );
     }
 
     /**
@@ -168,6 +179,36 @@ class OrchestratorStateStore
         $stmt->execute([$noRawat]);
         $val = $stmt->fetchColumn();
         return $val === false ? null : (string) $val;
+    }
+
+    public function getModuleResourceId(string $moduleKey, string $localKey): ?string
+    {
+        $stmt = $this->sqlite->prepare(
+            "SELECT satusehat_id FROM playbook_resource_ids WHERE module_key = ? AND local_key = ? LIMIT 1"
+        );
+        $stmt->execute([$moduleKey, $localKey]);
+        $val = $stmt->fetchColumn();
+        return ($val === false || $val === null || $val === '') ? null : (string) $val;
+    }
+
+    public function saveModuleResourceId(
+        string $moduleKey,
+        string $localKey,
+        string $resourceType,
+        string $satusehatId
+    ): void {
+        if (trim($satusehatId) === '') {
+            return;
+        }
+        $stmt = $this->sqlite->prepare(
+            "INSERT INTO playbook_resource_ids (module_key, local_key, resource_type, satusehat_id, updated_at)
+             VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+             ON CONFLICT(module_key, local_key) DO UPDATE SET
+               resource_type = excluded.resource_type,
+               satusehat_id  = excluded.satusehat_id,
+               updated_at    = CURRENT_TIMESTAMP"
+        );
+        $stmt->execute([$moduleKey, $localKey, $resourceType, trim($satusehatId)]);
     }
 
     public function checkpointWal(): void
