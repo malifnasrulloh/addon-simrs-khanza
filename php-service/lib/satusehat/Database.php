@@ -1311,33 +1311,30 @@ class SatuSehatDatabase
             if (isset($result['data']['entry'][0]['resource']['id'])) {
                 $ihsId = $result['data']['entry'][0]['resource']['id'];
                 $this->log->info("[API] Found IHS Patient ID: {$ihsId}. Saving to DB...");
-                
-                $insert = $this->mysql->prepare("INSERT INTO satu_sehat_ihs_patient (nikpasien, ihspasien) VALUES (:n, :i) ON DUPLICATE KEY UPDATE ihspasien = :i2");
-                $insert->execute(['n' => $nik, 'i' => $ihsId, 'i2' => $ihsId]);
-                
+
+                $this->cacheIhsPatient($nik, (string) $ihsId);
+
                 // Clear SQLite state on success
-                $delete = $this->sqliteQuery("DELETE FROM patient_sync_state WHERE nik = :nik", ['nik' => $nik]);
+                $this->sqliteQuery("DELETE FROM patient_sync_state WHERE nik = :nik", ['nik' => $nik]);
 
                 return $ihsId;
             } else {
                 // Not registered in Satu Sehat
                 $this->log->warning("[API] Patient NIK {$nik} is NOT registered in Satu Sehat. Caching '-' in DB...");
-                $insert = $this->mysql->prepare("INSERT INTO satu_sehat_ihs_patient (nikpasien, ihspasien) VALUES (:n, '-') ON DUPLICATE KEY UPDATE ihspasien = '-'");
-                $insert->execute(['n' => $nik]);
+                $this->cacheIhsPatient($nik, '-');
 
                 // Record failure state in SQLite
-                $insertSqlite = $this->sqliteQuery("INSERT OR REPLACE INTO patient_sync_state (nik, status, updated_at) VALUES (:nik, 'not_found', CURRENT_TIMESTAMP)", ['nik' => $nik]);
+                $this->sqliteQuery("INSERT OR REPLACE INTO patient_sync_state (nik, status, updated_at) VALUES (:nik, 'not_found', CURRENT_TIMESTAMP)", ['nik' => $nik]);
             }
         } else {
             $httpCode = $result['code'] ?? 0;
             if ($httpCode === 400) {
                 // Invalid NIK format/value rejected by Satu Sehat API
                 $this->log->warning("[API] Patient NIK {$nik} lookup rejected (HTTP 400). Caching '-' in DB...");
-                $insert = $this->mysql->prepare("INSERT INTO satu_sehat_ihs_patient (nikpasien, ihspasien) VALUES (:n, '-') ON DUPLICATE KEY UPDATE ihspasien = '-'");
-                $insert->execute(['n' => $nik]);
+                $this->cacheIhsPatient($nik, '-');
 
                 // Record failure state in SQLite
-                $insertSqlite = $this->sqliteQuery("INSERT OR REPLACE INTO patient_sync_state (nik, status, updated_at) VALUES (:nik, 'invalid_nik', CURRENT_TIMESTAMP)", ['nik' => $nik]);
+                $this->sqliteQuery("INSERT OR REPLACE INTO patient_sync_state (nik, status, updated_at) VALUES (:nik, 'invalid_nik', CURRENT_TIMESTAMP)", ['nik' => $nik]);
             } else {
                 // Transient error => do not write or update SQLite state, so it retries on next event/run
                 $this->log->error("[API] Patient NIK {$nik} lookup transient failure (HTTP {$httpCode}). Will retry next cycle.");
@@ -1345,6 +1342,22 @@ class SatuSehatDatabase
         }
 
         return null;
+    }
+
+    /**
+     * Cache looked-up Patient IHS ID (or '-' sentinel) in MySQL without crashing
+     * the daemon if pasien.no_ktp differs on whitespace or is absent (e.g. guardian NIK).
+     */
+    private function cacheIhsPatient(string $nik, string $ihsValue): void
+    {
+        try {
+            $insert = $this->mysql->prepare(
+                "INSERT INTO satu_sehat_ihs_patient (nikpasien, ihspasien) VALUES (:n, :i) ON DUPLICATE KEY UPDATE ihspasien = :i2"
+            );
+            $insert->execute(['n' => $nik, 'i' => $ihsValue, 'i2' => $ihsValue]);
+        } catch (\PDOException $e) {
+            $this->log->warning("[DB] Skipped caching IHS patient in satu_sehat_ihs_patient (FK/constraint): " . $e->getMessage());
+        }
     }
 
     public function getIhsPractitioner(string $nik): ?string
