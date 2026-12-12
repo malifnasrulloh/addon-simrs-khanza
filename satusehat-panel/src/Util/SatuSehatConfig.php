@@ -92,6 +92,7 @@ class SatuSehatConfig
     public readonly string $sqliteSync;
     public readonly bool   $playbookModulesEnabled;
     public readonly bool   $claimModuleEnabled;
+    public readonly bool   $consentModuleEnabled;
     public readonly int    $pharmacySurveyIntervalHours;
     public readonly int    $priorityRecentDays;
 
@@ -192,6 +193,7 @@ class SatuSehatConfig
         $this->sqliteSync       = strtoupper($this->get('SATUSEHAT_SQLITE_SYNC', 'NORMAL'));
         $this->playbookModulesEnabled = $this->get('SATUSEHAT_PLAYBOOK_MODULES_ENABLED', 'true') !== 'false';
         $this->claimModuleEnabled     = $this->get('SATUSEHAT_ENABLE_CLAIM_MODULE', 'false') === 'true';
+        $this->consentModuleEnabled   = $this->get('SATUSEHAT_ENABLE_CONSENT_MODULE', 'false') === 'true';
         $this->pharmacySurveyIntervalHours = max(0, (int) $this->get('SATUSEHAT_PHARMACY_SURVEY_INTERVAL_HOURS', '24'));
         $this->priorityRecentDays          = max(0, (int) $this->get('SATUSEHAT_PRIORITY_RECENT_DAYS', '7'));
     }

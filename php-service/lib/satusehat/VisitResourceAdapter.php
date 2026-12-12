@@ -1017,7 +1017,6 @@ final class VisitResourceAdapter
                         'kode_brng'     => $row['kode_brng'],
                         'no_batch'      => $row['no_batch'],
                         'no_faktur'     => $row['no_faktur'],
-                        'no_resep'      => $row['no_resep'],
                     ],
                 ], $payload, null);
             }

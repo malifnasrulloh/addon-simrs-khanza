@@ -184,10 +184,12 @@ while (!$shouldStop) {
             new EdukasiModule($db->getMysql(), $db, $stateStore),
             new KiaPerinatalModule($db->getMysql(), $db, $stateStore),
             new SpecialistAndHaisModule($db->getMysql(), $db, $stateStore),
-            new ClinicalConsentModule($db->getMysql(), $config, $stateStore),
             new PerioperativeAndMonitoringModule($db->getMysql(), $db, $config, $stateStore),
             new SpecialistAssessmentsModule($db->getMysql(), $db, $stateStore),
         ];
+        if ($config->consentModuleEnabled) {
+            $modules[] = new ClinicalConsentModule($db->getMysql(), $config, $stateStore);
+        }
         if ($config->claimModuleEnabled) {
             $modules[] = new ClaimBpjsModule($db->getMysql(), $config, $stateStore);
         }
