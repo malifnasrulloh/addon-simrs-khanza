@@ -1,0 +1,21 @@
+[Unit]
+Description=SIMRS Khanza SATUSEHAT Hybrid Bundle Orchestrator
+After=network.target mysql.service mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/addon-simrs-khanza/php-service
+ExecStart=/www/server/php/84/bin/php /root/addon-simrs-khanza/php-service/satusehat_orchestrator.php
+Restart=always
+RestartSec=5
+TimeoutStopSec=60
+KillSignal=SIGTERM
+MemoryMax=1200M
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=satusehat-orchestrator
+
+[Install]
+WantedBy=multi-user.target

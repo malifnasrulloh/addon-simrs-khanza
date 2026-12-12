@@ -26,6 +26,8 @@ class SatuSehatConfig
     public readonly int    $batchSize;
     public readonly string $memoryLimit;
     public readonly bool   $verbosePayload;
+    public readonly string $immunizationExpirationMode;
+    public readonly int    $immunizationFallbackMonths;
     /**
      * TLS peer verification for SATUSEHAT API calls. Env: SATUSEHAT_VERIFY_TLS
      * (default 'false' — legacy CLI behavior). The panel opts in via its own
@@ -70,6 +72,17 @@ class SatuSehatConfig
      * Env: SATUSEHAT_DELAY_MODE
      */
     public readonly string $delayMode;
+    /**
+     * Optional token-bucket pacing ceiling (requests per second) for adaptive
+     * mode. 0.0 disables fixed RPS capping (legacy adaptive behavior).
+     * Env: SATUSEHAT_MAX_RPS
+     */
+    public readonly float $maxRps;
+    /**
+     * Maximum entries packed into a single PHASE 2 Bundle (type: batch).
+     * Env: SATUSEHAT_BUNDLE_BATCH_SIZE
+     */
+    public readonly int $bundleBatchSize;
     /**
      * SQLite durability guarantee. 'NORMAL' (recommended; WAL mode keeps
      * crash-durability of committed transactions, much faster for the shared
@@ -148,6 +161,8 @@ class SatuSehatConfig
         $this->memoryLimit    = $this->get('SATUSEHAT_MEMORY_LIMIT', '512M');
         $this->verbosePayload = $this->get('SATUSEHAT_VERBOSE_PAYLOAD', 'false') === 'true';
         $this->verifyTls      = $this->get('SATUSEHAT_VERIFY_TLS', 'false') === 'true';
+        $this->immunizationExpirationMode   = strtolower($this->get('SATUSEHAT_IMMUNIZATION_EXPIRATION_MODE', 'fallback'));
+        $this->immunizationFallbackMonths  = (int) $this->get('SATUSEHAT_IMMUNIZATION_FALLBACK_MONTHS', '12');
 
         $logDir = $this->get('LOG_DIR', 'logs');
         if (!str_starts_with($logDir, '/')) {
@@ -168,12 +183,14 @@ class SatuSehatConfig
 
         $this->keysetPagination = $this->get('SATUSEHAT_KEYSET_PAGINATION', 'true') === 'true';
         $this->delayMode        = strtolower($this->get('SATUSEHAT_DELAY_MODE', 'adaptive'));
+        $this->maxRps           = max(0.0, (float) $this->get('SATUSEHAT_MAX_RPS', '0'));
+        $this->bundleBatchSize  = max(1, min(100, (int) $this->get('SATUSEHAT_BUNDLE_BATCH_SIZE', '25')));
         $this->sqliteSync       = strtoupper($this->get('SATUSEHAT_SQLITE_SYNC', 'NORMAL'));
     }
 
     private function get(string $key, string $default = ''): string
     {
-        return $this->env[$key] ?? $default;
+        return (string) ($this->env[$key] ?? $default);
     }
 
     private function require(string $key): string

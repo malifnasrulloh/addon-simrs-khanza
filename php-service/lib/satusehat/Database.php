@@ -430,6 +430,34 @@ class SatuSehatDatabase
         }
     }
 
+    public function getSqlite(): \PDO
+    {
+        return $this->sqlite;
+    }
+
+    /**
+     * Ping MySQL and reconnect transparently if an idle daemon connection dropped (2006).
+     */
+    public function ensureMysqlConnected(): void
+    {
+        try {
+            $this->mysql->query('SELECT 1');
+        } catch (\PDOException $e) {
+            $dsn = sprintf(
+                'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+                $this->config->dbHost,
+                $this->config->dbPort,
+                $this->config->dbName
+            );
+            $this->mysql = new PDO($dsn, $this->config->dbUser, $this->config->dbPass, [
+                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES   => false,
+            ]);
+            $this->log->warning('[DB] Reconnected MySQL connection after idle drop.');
+        }
+    }
+
     public function __destruct()
     {
         if ($this->sqliteTxOpen) {
@@ -478,6 +506,7 @@ class SatuSehatDatabase
         // keys = SELECT result column names used to read the after-tuple
 
         'fetchPendingArrived'       => ['mode' => 'plain', 'cols' => 'rp.tgl_registrasi, rp.no_rawat', 'keys' => ['tgl_registrasi', 'no_rawat']],
+        'fetchPendingVisitsForOrchestrator' => ['mode' => 'plain', 'cols' => 'rp.tgl_registrasi, rp.no_rawat', 'keys' => ['tgl_registrasi', 'no_rawat']],
         'fetchPendingMedicationActive' => ['mode' => 'plain', 'cols' => 'ssmo.kode_brng', 'keys' => ['kode_brng']],
         'fetchPendingMedicationUpdate' => ['mode' => 'plain', 'cols' => 'ssmo.kode_brng', 'keys' => ['kode_brng']],
         'fetchPendingServiceRequestRadiologiActive' => ['mode' => 'group', 'cols' => 'pr.tgl_permintaan, pr.noorder, ppr.kd_jenis_prw', 'keys' => ['tgl_permintaan', 'noorder', 'kd_jenis_prw']],
@@ -1053,6 +1082,40 @@ class SatuSehatDatabase
 
         $params = ['df' => $dateFrom, 'dt' => $dateTo];
                 $this->applyTail(__FUNCTION__, $sql, $params, $offsetOrAfter, $limit);
+        $stmt = $this->mysql->prepare($sql);
+        $stmt->execute($params);
+        return $this->attachKamar($stmt->fetchAll(PDO::FETCH_ASSOC), 'latest');
+    }
+
+    /**
+     * Keyset-paginated visit scanner for the unified Hybrid Bundle Orchestrator.
+     * Fetches paid visits (both new and existing Encounters) in date order.
+     */
+    public function fetchPendingVisitsForOrchestrator(string $dateFrom, string $dateTo, ?int $limit = null, int|array|null $offsetOrAfter = 0): array
+    {
+        $sql = "
+            SELECT
+                rp.tgl_registrasi, rp.jam_reg, rp.no_rawat, rp.no_rkm_medis,
+                p.nm_pasien, p.no_ktp, rp.kd_dokter, pg.nama, pg.no_ktp as ktpdokter,
+                rp.kd_poli, pol.nm_poli,
+                smlr.id_lokasi_satusehat as id_lokasi_satusehat,
+                mbx.mutasi_dikirim, mbx.mutasi_kembali,
+                rp.stts, rp.status_lanjut,
+                COALESCE(sse.id_encounter, '') as id_encounter
+            FROM reg_periksa rp
+            INNER JOIN pasien p ON rp.no_rkm_medis = p.no_rkm_medis
+            INNER JOIN pegawai pg ON pg.nik = rp.kd_dokter
+            INNER JOIN poliklinik pol ON rp.kd_poli = pol.kd_poli
+            LEFT JOIN satu_sehat_mapping_lokasi_ralan smlr ON smlr.kd_poli = pol.kd_poli
+            LEFT JOIN satu_sehat_encounter sse ON sse.no_rawat = rp.no_rawat
+            LEFT JOIN ({$this->mutasiBerkasSubquery()}) mbx ON mbx.no_rawat = rp.no_rawat
+            WHERE rp.status_bayar = 'Sudah Bayar'
+              AND rp.tgl_registrasi BETWEEN :df AND :dt
+         ORDER BY rp.no_rawat ASC
+        ";
+
+        $params = ['df' => $dateFrom, 'dt' => $dateTo];
+        $this->applyTail(__FUNCTION__, $sql, $params, $offsetOrAfter, $limit);
         $stmt = $this->mysql->prepare($sql);
         $stmt->execute($params);
         return $this->attachKamar($stmt->fetchAll(PDO::FETCH_ASSOC), 'latest');

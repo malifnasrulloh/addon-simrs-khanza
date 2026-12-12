@@ -18,6 +18,9 @@ class SatuSehatClient
     private int    $tokenTimeout;
     private int    $delayMs;
     private string $delayMode;
+    private float  $maxRps         = 0.0;
+    private float  $effectiveMaxRps = 0.0;
+    private float  $lastRequestAt  = 0.0;
     private int    $consecutive429 = 0;
     private int    $successStreak  = 0;
     private float  $nextAllowedAt  = 0.0;
@@ -61,6 +64,8 @@ class SatuSehatClient
         $this->tokenTimeout    = $config->tokenTimeout;
         $this->delayMs         = $config->delayMs;
         $this->delayMode       = $config->delayMode;
+        $this->maxRps          = max(0.0, (float) ($config->maxRps ?? 0.0));
+        $this->effectiveMaxRps = $this->maxRps;
         $this->verbosePayload  = $config->verbosePayload;
         $this->verifyTls       = $config->verifyTls;
         $this->log             = $log;
@@ -251,6 +256,22 @@ class SatuSehatClient
     public function post(string $endpoint, array $payload): array
     {
         return $this->request('POST', $endpoint, $payload);
+    }
+
+    /**
+     * Submit a FHIR Bundle (transaction or batch) directly to the SATUSEHAT base URL.
+     */
+    public function postBundle(array $bundle): array
+    {
+        return $this->request('POST', '', $bundle);
+    }
+
+    /**
+     * Current AIMD adaptive rate ceiling in requests/second (0.0 if uncapped).
+     */
+    public function getEffectiveMaxRps(): float
+    {
+        return $this->effectiveMaxRps;
     }
 
     /**
@@ -738,13 +759,24 @@ class SatuSehatClient
             return;
         }
 
-        // Adaptive: only an active 429 cooldown holds the line.
+        // Adaptive: honor active 429 cooldown first, then optional RPS pacing floor.
         if ($this->nextAllowedAt > 0) {
             $waitUs = (int) (($this->nextAllowedAt - microtime(true)) * 1000000);
             if ($waitUs > 0) {
                 usleep($waitUs);
             }
             $this->nextAllowedAt = 0;
+        }
+
+        if ($this->effectiveMaxRps > 0.0) {
+            $minGap = 1.0 / $this->effectiveMaxRps;
+            if ($this->lastRequestAt > 0.0) {
+                $waitUs = (int) (($this->lastRequestAt + $minGap - microtime(true)) * 1000000);
+                if ($waitUs > 0) {
+                    usleep($waitUs);
+                }
+            }
+            $this->lastRequestAt = microtime(true);
         }
     }
 
@@ -799,6 +831,9 @@ class SatuSehatClient
         if ($httpCode === 429) {
             $this->consecutive429++;
             $this->successStreak = 0;
+            if ($this->maxRps > 0.0) {
+                $this->effectiveMaxRps = max(0.2, $this->effectiveMaxRps * 0.5);
+            }
             $backoff = min(60.0, pow(2, $this->consecutive429));
             $backoff *= 0.75 + (mt_rand(0, 500) / 1000); // jitter 0.75x–1.25x
             $this->nextAllowedAt = microtime(true) + $backoff;
@@ -811,6 +846,9 @@ class SatuSehatClient
             if ($this->successStreak >= 10) {
                 $this->successStreak = 0;
                 $this->consecutive429 = 0;
+                if ($this->maxRps > 0.0) {
+                    $this->effectiveMaxRps = min($this->maxRps, $this->effectiveMaxRps * 1.1 + 0.1);
+                }
             }
             return;
         }
@@ -862,7 +900,8 @@ class SatuSehatClient
         // Serialize the request body once (used by both transport modes).
         $body = null;
         if ($payload !== null) {
-            $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            $encodeFlags = JSON_UNESCAPED_UNICODE | ($this->verbosePayload ? JSON_PRETTY_PRINT : 0);
+            $body = json_encode($payload, $encodeFlags);
             if ($this->verbosePayload) {
                 $this->log->info("[API] {$method} {$url}");
                 $this->log->info("[API] Request body:");

@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Phase2BatchDispatcher — Delta-hash gate and grouped FHIR Transaction PUT
+ * dispatcher for PHASE 2 updates (`PUT`/`PATCH` on existing IHS IDs).
+ *
+ * SATUSEHAT gateway notes (verified against live API):
+ *  - `Bundle (type: batch)` returns empty `entry: []` on SATUSEHAT Kemenkes;
+ *    grouped updates MUST use `Bundle (type: transaction)` with unique `fullUrl`
+ *    elements (Rule 20021) and unique `Resource/{id}` targets per Bundle.
+ *  - `EpisodeOfCare` always executes as targeted HTTP PATCH (`application/json-patch+json`).
+ *  - Identical canonical payload hashes are skipped with zero HTTP hits.
+ *  - When a grouped `transaction` PUT chunk fails validation/conflict (400/409/422),
+ *    items fall back individually (using `putWithPatchFallback` for Encounter,
+ *    Condition, AllergyIntolerance) so one bad record never blocks healthy peers.
+ */
+final class Phase2BatchDispatcher
+{
+    private const PATCH_FALLBACK_TYPES = [
+        'Encounter',
+        'Condition',
+        'AllergyIntolerance',
+    ];
+
+    private SatuSehatClient $api;
+    private OrchestratorStateStore $stateStore;
+    private Logger $log;
+    private int $maxBatchEntries;
+
+    /** @var list<array> */
+    private array $patchQueue = [];
+    /** @var array<string, array> keyed by "{fhirType}/{existingId}" to prevent duplicate-target error */
+    private array $putQueue = [];
+    private int $skippedCount = 0;
+
+    public function __construct(
+        SatuSehatClient $api,
+        OrchestratorStateStore $stateStore,
+        Logger $log,
+        int $maxBatchEntries = 25
+    ) {
+        $this->api = $api;
+        $this->stateStore = $stateStore;
+        $this->log = $log;
+        $this->maxBatchEntries = max(1, min(100, $maxBatchEntries));
+    }
+
+    public function getSkippedCount(): int
+    {
+        return $this->skippedCount;
+    }
+
+    public function getPendingCount(): int
+    {
+        return count($this->patchQueue) + count($this->putQueue);
+    }
+
+    /**
+     * Queue an update item only if its canonical payload hash changed.
+     */
+    public function enqueueIfChanged(array $item): bool
+    {
+        $resourceType = (string) ($item['resource_type'] ?? '');
+        $fhirType     = (string) ($item['fhir_type'] ?? ($item['payload']['resourceType'] ?? $resourceType));
+        $localKey     = (string) ($item['local_key'] ?? '');
+        $existingId   = trim((string) ($item['existing_id'] ?? ''));
+        $payload      = $item['payload'] ?? null;
+
+        if ($resourceType === '' || $localKey === '' || $existingId === '' || !is_array($payload)) {
+            return false;
+        }
+        if ($this->stateStore->isEntryBlocked($resourceType, $localKey)) {
+            $this->skippedCount++;
+            return false;
+        }
+
+        $payload['id'] = $existingId;
+        $hash = OrchestratorStateStore::canonicalHash($payload);
+        $prevHash = $this->stateStore->getPayloadHash($resourceType, $localKey);
+        if ($prevHash !== null && hash_equals($prevHash, $hash)) {
+            $this->skippedCount++;
+            return false;
+        }
+
+        $entry = [
+            'resource_type' => $resourceType,
+            'fhir_type'     => $fhirType,
+            'local_key'     => $localKey,
+            'existing_id'   => $existingId,
+            'payload'       => $payload,
+            'patch_ops'     => $item['patch_ops'] ?? null,
+            'hash'          => $hash,
+        ];
+
+        if ($fhirType === 'EpisodeOfCare' && !empty($entry['patch_ops']) && is_array($entry['patch_ops'])) {
+            $this->patchQueue[] = $entry;
+        } else {
+            // Deduplicate by Resource/id within the pending queue so HAPI never
+            // rejects multiple write operations on the same resource in 1 Bundle.
+            $targetKey = "{$fhirType}/{$existingId}";
+            $this->putQueue[$targetKey] = $entry;
+        }
+
+        return true;
+    }
+
+    /**
+     * Flush queued updates when queue reaches maxBatchEntries.
+     *
+     * @return array{updated:int, failed:int, skipped:int}
+     */
+    public function flushIfReady(bool $dryRun = false): array
+    {
+        if (count($this->putQueue) >= $this->maxBatchEntries) {
+            return $this->flush($dryRun);
+        }
+        return ['updated' => 0, 'failed' => 0, 'skipped' => 0];
+    }
+
+    /**
+     * Flush all pending PATCH and grouped PUT-transaction updates.
+     *
+     * @return array{updated:int, failed:int, skipped:int}
+     */
+    public function flush(bool $dryRun = false): array
+    {
+        $updated = 0;
+        $failed  = 0;
+        $skipped = $this->skippedCount;
+
+        if ($dryRun) {
+            $this->patchQueue = [];
+            $this->putQueue = [];
+            return ['updated' => 0, 'failed' => 0, 'skipped' => $skipped];
+        }
+
+        // 1. Direct targeted PATCH items (EpisodeOfCare)
+        foreach ($this->patchQueue as $item) {
+            $endpoint = '/' . $item['fhir_type'] . '/' . $item['existing_id'];
+            $res = $this->api->patch($endpoint, $item['patch_ops'], null);
+            if (!empty($res['success'])) {
+                $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
+                $updated++;
+            } else {
+                $this->recordEntryFailure($item, $res);
+                $failed++;
+            }
+        }
+        $this->patchQueue = [];
+
+        // 2. Chunked Bundle (type: transaction) for PUT updates
+        $chunks = array_chunk(array_values($this->putQueue), $this->maxBatchEntries);
+        $this->putQueue = [];
+
+        foreach ($chunks as $chunk) {
+            $bundle = [
+                'resourceType' => 'Bundle',
+                'type'         => 'transaction',
+                'entry'        => [],
+            ];
+            foreach ($chunk as $item) {
+                $bundle['entry'][] = [
+                    'fullUrl'  => 'urn:uuid:' . self::genUuid(),
+                    'resource' => $item['payload'],
+                    'request'  => [
+                        'method' => 'PUT',
+                        'url'    => $item['fhir_type'] . '/' . $item['existing_id'],
+                    ],
+                ];
+            }
+
+            $res = $this->api->postBundle($bundle);
+            $code = (int) ($res['code'] ?? 0);
+
+            if ($code === 0 || $code >= 500) {
+                $this->log->warning("[BATCH-P2] Transaction PUT uncertain (HTTP {$code}) for " . count($chunk) . " entries — will retry next cycle.");
+                $failed += count($chunk);
+                continue;
+            }
+
+            if (!empty($res['success']) && !empty($res['data']['entry']) && is_array($res['data']['entry'])) {
+                $allOk = true;
+                foreach ($chunk as $idx => $item) {
+                    $respEntry = $res['data']['entry'][$idx] ?? [];
+                    $statusCode = self::parseEntryStatus($respEntry);
+                    if ($statusCode < 200 || $statusCode >= 300) {
+                        $allOk = false;
+                        break;
+                    }
+                }
+                if ($allOk) {
+                    foreach ($chunk as $item) {
+                        $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
+                        $updated++;
+                    }
+                    continue;
+                }
+            }
+
+            // Transaction chunk rejected (400/409/422) or partial entry error:
+            // isolate individually so valid records still update & persist hashes.
+            foreach ($chunk as $item) {
+                $endpoint = '/' . $item['fhir_type'] . '/' . $item['existing_id'];
+                if (in_array($item['fhir_type'], self::PATCH_FALLBACK_TYPES, true)
+                    && !empty($item['patch_ops']) && is_array($item['patch_ops'])
+                ) {
+                    $itemRes = $this->api->putWithPatchFallback($endpoint, $item['payload'], $item['patch_ops']);
+                } else {
+                    $itemRes = $this->api->put($endpoint, $item['payload']);
+                }
+
+                if (!empty($itemRes['success'])) {
+                    $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
+                    $updated++;
+                } else {
+                    $this->recordEntryFailure($item, $itemRes);
+                    $failed++;
+                }
+            }
+        }
+
+        return ['updated' => $updated, 'failed' => $failed, 'skipped' => $skipped];
+    }
+
+    private function recordEntryFailure(array $item, array $res): void
+    {
+        $code = (int) ($res['code'] ?? 0);
+        if ($code === 403) {
+            $state = 'permission_denied';
+        } elseif ($code === 404 || str_contains(SatuSehatClient::extractErrorMsg($res), '20007')) {
+            $state = 'not_found';
+        } else {
+            $cls = SatuSehatClient::classifyError($res);
+            if (!in_array($cls, ['invalid_code', 'failed_rule', 'privacy_error'], true)) {
+                return;
+            }
+            $state = $cls;
+        }
+        $this->stateStore->markEntryFailure(
+            $item['resource_type'],
+            $item['local_key'],
+            $state,
+            SatuSehatClient::extractErrorMsg($res)
+        );
+    }
+
+    private static function parseEntryStatus(array $respEntry): int
+    {
+        $statusStr = (string) ($respEntry['response']['status'] ?? '');
+        if (preg_match('/^\s*(\d{3})/', $statusStr, $m)) {
+            return (int) $m[1];
+        }
+        return 0;
+    }
+
+    private static function genUuid(): string
+    {
+        $data = random_bytes(16);
+        $data[6] = chr((ord($data[6]) & 0x0f) | 0x40);
+        $data[8] = chr((ord($data[8]) & 0x3f) | 0x80);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
+    }
+}
