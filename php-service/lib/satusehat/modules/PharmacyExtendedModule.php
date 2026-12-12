@@ -341,11 +341,13 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
                 'issued'       => $iso,
                 'valueInteger' => max(0, $val),
             ];
-            // Gateway rejects non-visit Observation without subject/encounter when effectiveDateTime is sent
-            // (Rules 10129/10130), whereas effectivePeriod succeeds on /Observation for both kebutuhan & stok surveys.
-            $obs['effectivePeriod'] = $isPeriod
-                ? ['start' => $yearStart, 'end' => $iso]
-                : ['start' => $iso, 'end' => $iso];
+            // Official Postman 04. Farmasi: *-kebutuhan uses effectivePeriod; *-stok uses effectiveDateTime.
+            // Note: KEMENKES production gateway currently enforces Rules 10129/10130 (subject/encounter) on *-stok.
+            if ($isPeriod) {
+                $obs['effectivePeriod'] = ['start' => $yearStart, 'end' => $iso];
+            } else {
+                $obs['effectiveDateTime'] = $iso;
+            }
             $out[] = [
                 'local_key' => "pharmacy_survey|{$periodKey}|{$code}",
                 'payload'   => $obs,
