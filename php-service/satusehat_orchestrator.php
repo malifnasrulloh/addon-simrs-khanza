@@ -169,7 +169,7 @@ while (!$shouldStop) {
     $modules = [];
     $pharmacyModule = null;
     if ($config->playbookModulesEnabled) {
-        $pharmacyModule = new PharmacyExtendedModule($db->getMysql(), $db, $stateStore);
+        $pharmacyModule = new PharmacyExtendedModule($db->getMysql(), $db, $stateStore, $config->orgId);
         $modules = [
             new IgdTriaseModule($db->getMysql(), $db, $config, $stateStore),
             new AnamnesisAndFunctionalModule($db->getMysql(), $db, $stateStore),

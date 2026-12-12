@@ -16,15 +16,18 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
     private \PDO $mysql;
     private \SatuSehatDatabase $db;
     private \OrchestratorStateStore $stateStore;
+    private string $orgId;
 
     public function __construct(
         \PDO $mysql,
         \SatuSehatDatabase $db,
-        \OrchestratorStateStore $stateStore
+        \OrchestratorStateStore $stateStore,
+        string $orgId = ''
     ) {
         $this->mysql = $mysql;
         $this->db = $db;
         $this->stateStore = $stateStore;
+        $this->orgId = trim($orgId);
     }
 
     public function moduleKey(): string
@@ -150,11 +153,20 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
             $catCode = strtolower((string) ($row['status'] ?? 'ralan')) === 'ranap' ? 'inpatient' : 'outpatient';
             $containedId = preg_replace('/[^A-Za-z0-9\-]/', '', $row['kode_brng']) . '-med';
 
+            $medIdentifierSys = 'http://sys-ids.kemkes.go.id/medication/' . ($this->orgId !== '' ? $this->orgId : '00000000');
+            $medValue = $containedId . '-' . str_replace('-', '', $tgl);
+
             $payload = [
                 'resourceType' => 'MedicationAdministration',
                 'contained'    => [[
                     'resourceType' => 'Medication',
                     'id'           => $containedId,
+                    'meta'         => ['profile' => ['https://fhir.kemkes.go.id/r4/StructureDefinition/Medication']],
+                    'identifier'   => [[
+                        'system' => $medIdentifierSys,
+                        'use'    => 'official',
+                        'value'  => $medValue,
+                    ]],
                     'code'         => [
                         'coding' => [[
                             'system'  => 'http://sys-ids.kemkes.go.id/kfa',
@@ -162,6 +174,17 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
                             'display' => $kfaDisplay,
                         ]],
                     ],
+                    'status'       => 'active',
+                    'extension'    => [[
+                        'url'                  => 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+                        'valueCodeableConcept' => [
+                            'coding' => [[
+                                'system'  => 'http://terminology.kemkes.go.id/CodeSystem/medication-type',
+                                'code'    => 'NC',
+                                'display' => 'Non-compound',
+                            ]],
+                        ],
+                    ]],
                 ]],
                 'status'   => 'completed',
                 'category' => [
