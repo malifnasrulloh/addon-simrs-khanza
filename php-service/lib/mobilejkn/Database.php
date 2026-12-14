@@ -999,14 +999,79 @@ SQL;
     }
 
     /**
+     * Fetch active registrations mistakenly marked 'Gagal' in referensi_mobilejkn_bpjs
+     * so the processor can reconcile them if an active booking already exists on BPJS.
+     */
+    public function fetchFailedBookingsForReconcile(string $dateFrom, string $dateTo): array
+    {
+        $sql = <<<'SQL'
+SELECT
+    r.nobooking, r.no_rawat, r.norm as no_rkm_medis, r.tanggalperiksa, r.nomorreferensi,
+    rp.no_reg, rp.tgl_registrasi, rp.jam_reg, rp.kd_dokter, rp.kd_poli, rp.kd_pj, rp.stts,
+    COALESCE(p.no_ktp, '-') as no_ktp, COALESCE(p.no_peserta, '') as no_peserta,
+    COALESCE(mp.kd_poli_bpjs, '') as kd_poli_bpjs,
+    COALESCE(md.kd_dokter_bpjs, '') as kd_dokter_bpjs
+FROM referensi_mobilejkn_bpjs r
+INNER JOIN reg_periksa rp ON rp.no_rawat = r.no_rawat AND rp.no_rkm_medis = r.norm
+LEFT JOIN pasien p ON rp.no_rkm_medis = p.no_rkm_medis
+LEFT JOIN maping_poli_bpjs mp ON mp.kd_poli_rs = rp.kd_poli
+LEFT JOIN maping_dokter_dpjpvclaim md ON md.kd_dokter = rp.kd_dokter
+WHERE r.status = 'Gagal'
+  AND rp.status_lanjut = 'Ralan'
+  AND rp.stts != 'Batal'
+  AND r.tanggalperiksa BETWEEN :df AND :dt
+ORDER BY r.tanggalperiksa
+SQL;
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute(['df' => $dateFrom, 'dt' => $dateTo]);
+        return $stmt->fetchAll();
+    }
+
+    /**
      * Recover a booking's status when confirmed active on BPJS (e.g. clearing false 'Gagal').
      */
     public function recoverBookingStatus(string $nobooking, string $status = 'Checkin'): bool
     {
-        if (empty($nobooking) || $this->dryRun) return !$this->dryRun ? false : true;
+        if (empty($nobooking)) return false;
+        if ($this->dryRun) return true;
         $sql = "UPDATE referensi_mobilejkn_bpjs SET status = :st, statuskirim = 'Sudah' WHERE nobooking = :nb AND status = 'Gagal'";
         $stmt = $this->pdo->prepare($sql);
         return $stmt->execute(['st' => $status, 'nb' => $nobooking]);
+    }
+
+    /**
+     * Reconcile a falsely marked 'Gagal' row (possibly stored under a generated numeric nobooking)
+     * with the canonical kodebooking active on BPJS (e.g. slash-formatted no_rawat from SIMRS GUI).
+     */
+    public function reconcileFailedBooking(string $oldNobooking, string $newNobooking, string $status = 'Checkin'): bool
+    {
+        if (empty($oldNobooking) || empty($newNobooking)) return false;
+        if ($this->dryRun) return true;
+
+        if ($oldNobooking === $newNobooking) {
+            return $this->recoverBookingStatus($newNobooking, $status);
+        }
+
+        $chk = $this->pdo->prepare("SELECT COUNT(*) FROM referensi_mobilejkn_bpjs WHERE nobooking = :nb");
+        $chk->execute(['nb' => $newNobooking]);
+        if ((int) $chk->fetchColumn() > 0) {
+            $del = $this->pdo->prepare("DELETE FROM referensi_mobilejkn_bpjs WHERE nobooking = :old AND status = 'Gagal'");
+            $del->execute(['old' => $oldNobooking]);
+
+            $upd = $this->pdo->prepare(
+                "UPDATE referensi_mobilejkn_bpjs
+                 SET status = IF(status IN ('Gagal', 'Belum'), :st, status), statuskirim = 'Sudah'
+                 WHERE nobooking = :nb"
+            );
+            return $upd->execute(['st' => $status, 'nb' => $newNobooking]);
+        }
+
+        $upd = $this->pdo->prepare(
+            "UPDATE referensi_mobilejkn_bpjs
+             SET nobooking = :nb, status = :st, statuskirim = 'Sudah'
+             WHERE nobooking = :old AND status = 'Gagal'"
+        );
+        return $upd->execute(['nb' => $newNobooking, 'st' => $status, 'old' => $oldNobooking]);
     }
 
     /**

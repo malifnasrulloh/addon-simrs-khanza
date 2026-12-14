@@ -46,6 +46,9 @@ class QueueProcessor
     /** @var array<string, true> Cache no_rawat of cancelled patients not registered on BPJS (clean skip) */
     private array $unregisteredCancelled = [];
 
+    /** @var array<string, int> Throttle retries for failed booking reconciliation: nobooking => unix timestamp */
+    private array $failedReconcileThrottle = [];
+
     public function __construct(MobileJknDatabase $db, BpjsAntreanClient $api, MobileJknConfig $config, Logger $log)
     {
         $this->db     = $db;
@@ -105,6 +108,9 @@ class QueueProcessor
 
         // Block 2: Cancellations
         $this->processCancellations($dateFrom, $dateTo);
+
+        // Reconcile any falsely 'Gagal' rows that already have active bookings on BPJS
+        $this->reconcileFailedBookings($dateFrom, $dateTo);
 
         // Block 3: JKN task chain (statuskirim='Sudah')
         $this->processJknTasks($dateFrom, $dateTo);
@@ -835,12 +841,25 @@ class QueueProcessor
     private function recoverExternalSepBooking(array $p, string &$kodebooking, string $nomorRef, string $label): bool
     {
         $noRawat = $p['no_rawat'] ?? '';
+        // Invalidate per-cycle BPJS date cache so mid-cycle bookings from SIMRS GUI are immediately visible
+        if (!empty($p['tanggalperiksa'])) {
+            unset($this->bpjsDateCache[$p['tanggalperiksa']]);
+        }
+        if (!empty($p['tgl_registrasi'])) {
+            unset($this->bpjsDateCache[$p['tgl_registrasi']]);
+        }
+
         $existingBpjs = $this->findMatchingBpjsBooking($p, $nomorRef);
         if ($existingBpjs && !empty($existingBpjs['kodebooking'])) {
             $bpjsKb = (string) $existingBpjs['kodebooking'];
-            $this->log->info("[{$label}] {$noRawat}: SEP external error recovered — active BPJS booking {$bpjsKb} found in date list");
+            $origKb = $kodebooking;
+            $this->log->info("[{$label}] {$noRawat}: SEP external error recovered — active BPJS booking {$bpjsKb} found in fresh date list");
             $this->db->saveToReferensiMobileJkn($p, $bpjsKb, $nomorRef);
-            $this->db->recoverBookingStatus($bpjsKb, 'Checkin');
+            if ($origKb !== '' && $origKb !== $bpjsKb) {
+                $this->db->reconcileFailedBooking($origKb, $bpjsKb, 'Checkin');
+            } else {
+                $this->db->recoverBookingStatus($bpjsKb, 'Checkin');
+            }
             $kodebooking = $bpjsKb;
             return true;
         }
@@ -849,15 +868,81 @@ class QueueProcessor
         foreach (array_unique(array_filter([$kodebooking, $noRawat])) as $candKb) {
             $listRes = $this->api->getListTask($candKb);
             if (!empty($listRes['success']) && !empty($listRes['data'])) {
+                $origKb = $kodebooking;
                 $this->log->info("[{$label}] {$noRawat}: SEP external error recovered — existing BPJS tasks found under {$candKb}");
                 $this->db->saveToReferensiMobileJkn($p, $candKb, $nomorRef);
-                $this->db->recoverBookingStatus($candKb, 'Checkin');
+                if ($origKb !== '' && $origKb !== $candKb) {
+                    $this->db->reconcileFailedBooking($origKb, $candKb, 'Checkin');
+                } else {
+                    $this->db->recoverBookingStatus($candKb, 'Checkin');
+                }
                 $kodebooking = $candKb;
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Reconcile active visits mistakenly marked status='Gagal' in referensi_mobilejkn_bpjs
+     * when a matching active booking (e.g. slash-formatted kodebooking from SIMRS GUI) exists on BPJS.
+     */
+    private function reconcileFailedBookings(string $dateFrom, string $dateTo): void
+    {
+        try {
+            $failedRows = $this->db->fetchFailedBookingsForReconcile($dateFrom, $dateTo);
+        } catch (\PDOException $e) {
+            $this->log->warning("[RECONCILE] DB query failed: " . $e->getMessage());
+            return;
+        }
+
+        if (empty($failedRows)) {
+            return;
+        }
+
+        $now = time();
+        $refreshedDates = [];
+
+        foreach ($failedRows as $f) {
+            $oldKb   = (string) ($f['nobooking'] ?? '');
+            $noRawat = (string) ($f['no_rawat'] ?? '');
+            $tgl     = !empty($f['tanggalperiksa']) ? (string) $f['tanggalperiksa'] : (string) ($f['tgl_registrasi'] ?? '');
+            if ($oldKb === '' || $tgl === '') {
+                continue;
+            }
+
+            if (isset($this->failedReconcileThrottle[$oldKb]) && ($now - $this->failedReconcileThrottle[$oldKb]) < 600) {
+                continue;
+            }
+
+            if (!isset($refreshedDates[$tgl])) {
+                unset($this->bpjsDateCache[$tgl]);
+                $refreshedDates[$tgl] = true;
+            }
+
+            $matched = $this->findMatchingBpjsBooking($f, (string) ($f['nomorreferensi'] ?? ''));
+            $recoveredKb = (!empty($matched['kodebooking'])) ? (string) $matched['kodebooking'] : '';
+
+            if ($recoveredKb === '') {
+                foreach (array_unique(array_filter([$noRawat, $oldKb])) as $candKb) {
+                    $listRes = $this->api->getListTask($candKb);
+                    if (!empty($listRes['success']) && !empty($listRes['data'])) {
+                        $recoveredKb = $candKb;
+                        break;
+                    }
+                }
+            }
+
+            if ($recoveredKb !== '') {
+                $this->db->reconcileFailedBooking($oldKb, $recoveredKb, 'Checkin');
+                unset($this->failedReconcileThrottle[$oldKb]);
+                $this->log->info("[RECONCILE] {$noRawat}: recovered failed booking '{$oldKb}' -> active BPJS booking '{$recoveredKb}' (Checkin)");
+                $this->successCount++;
+            } else {
+                $this->failedReconcileThrottle[$oldKb] = $now;
+            }
+        }
     }
 
     /**
@@ -1626,8 +1711,13 @@ class QueueProcessor
             $this->db->deleteTaskId($noRawat, '2');
             $waktu2Str = RobotInference::inferPrecedingTask('2', $waktu3Str, $this->config->robotRanges);
             $t1Ts = strtotime($state['waktu_1'] ?? '');
+            $t3TsAnchor = strtotime($waktu3Str);
             if ($t1Ts !== false && strtotime($waktu2Str) <= $t1Ts) {
                 $waktu2Str = date('Y-m-d H:i:s', $t1Ts + 180);
+            }
+            if ($t3TsAnchor !== false && strtotime($waktu2Str) >= $t3TsAnchor && $t1Ts !== false) {
+                $midTs = $t1Ts + (int) max(60, floor(($t3TsAnchor - $t1Ts) / 2));
+                $waktu2Str = date('Y-m-d H:i:s', min($midTs, $t3TsAnchor - 60));
             }
             if (!empty($waktu2Str)) {
                 $r2 = $this->sendTaskId($kodebooking, $noRawat, '2', $waktu2Str, $label, $jenisresep);
@@ -1684,6 +1774,11 @@ class QueueProcessor
                 }
             }
             return true;
+        }
+
+        if ($targetTaskId === '3') {
+            return ($state['1'] ?? '') === 'Sudah'
+                && (($state['2'] ?? '') === 'Sudah' || ($state['2'] ?? '') === 'Bypass');
         }
 
         return (($state['3'] ?? '') === 'Sudah');
@@ -2024,10 +2119,10 @@ class QueueProcessor
             $this->log->debug("[{$label}] {$noRawat}: BPJS reached terminal task (7 or 99) — preserving local tasks to avoid flapping loop");
         } else {
             // 2. Sync Local -> BPJS (Prune local tasks that BPJS does NOT have)
-            // Preserve Task 1 & 2 once BPJS has reached Task 3+ to prevent prune/re-insert loop when BPJS rejects backfill with 'TaskId terakhir 3'.
-            $bpjsReachedTask3 = isset($bpjsTasks['3']) || isset($bpjsTasks['4']) || isset($bpjsTasks['5']) || isset($bpjsTasks['6']);
-            $possibleTasks = $bpjsReachedTask3 ? ['3', '4', '5', '6', '7', '99'] : ['1', '2', '3', '4', '5', '6', '7', '99'];
-            foreach ($possibleTasks as $tId) {
+            foreach (['1', '2', '3', '4', '5', '6', '7', '99'] as $tId) {
+                if (!self::shouldPruneLocalTask($tId, $bpjsTasks)) {
+                    continue;
+                }
                 if (($state[$tId] ?? '') === 'Sudah' && !isset($bpjsTasks[$tId])) {
                     // Guard: don't prune tasks we just successfully sent this cycle
                     if (isset($this->sentThisCycle[$noRawat][$tId])) {
@@ -2504,6 +2599,32 @@ class QueueProcessor
         });
 
         return $candidates[0] ?? null;
+    }
+
+    /**
+     * Decide whether a stale local task ID may be pruned when missing from BPJS getListTask.
+     * Once BPJS reaches Task 3+, keep Task 1/2 protected for Mobile JKN direct check-ins,
+     * EXCEPT when Task 1 already exists on BPJS and Task 2 is missing (BPJS strictly demands Task 2).
+     *
+     * @param array<string, mixed> $bpjsTasks
+     */
+    public static function shouldPruneLocalTask(string $taskId, array $bpjsTasks): bool
+    {
+        $bpjsReachedTask3 = isset($bpjsTasks['3'])
+            || isset($bpjsTasks['4'])
+            || isset($bpjsTasks['5'])
+            || isset($bpjsTasks['6']);
+
+        if (!$bpjsReachedTask3) {
+            return true;
+        }
+        if ($taskId === '1') {
+            return false;
+        }
+        if ($taskId === '2') {
+            return isset($bpjsTasks['1']) && !isset($bpjsTasks['2']);
+        }
+        return true;
     }
 
     /**
