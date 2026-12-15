@@ -274,41 +274,20 @@ class QueueProcessor
             $this->log->info("[BLOCK 2] Found " . count($cancellations) . " cancellation(s) in reference tables.");
 
             foreach ($cancellations as $c) {
-                $nb      = $c['nobooking'];
-                $noRawat = $c['no_rawat_batal'] ?? '';
-
-                // Step 1: /antrean/batal
-                $result = $this->api->batalAntrean($nb, $c['keterangan'] ?? 'Dibatalkan');
-                $code   = (string) ($result['code'] ?? '');
-                $msg    = (string) ($result['message'] ?? '');
-
-                $isBatalSuccess = self::isCancellationResponse($code, $msg);
-                $waktuStr = $c['tanggalbatal'] ?? date('Y-m-d H:i:s');
+                $nb          = (string) $c['nobooking'];
+                $noRawat     = (string) ($c['no_rawat_batal'] ?? '');
                 $targetRawat = !empty($noRawat) ? $noRawat : $nb;
+                $serviceDate = (string) ($c['tanggalperiksa'] ?? '');
+                $waktuStr    = (string) ($c['tanggalbatal'] ?? date('Y-m-d H:i:s'));
 
-                if ($isBatalSuccess) {
-                    $this->db->markCancellationAsSent($c['nomorreferensi'] ?? '', $nb);
-                    $this->log->info("[BLOCK 2] ✓ Cancelled booking {$nb} on BPJS (code={$code})");
-                    $this->successCount++;
-
-                    // Step 2: Send taskid=99
-                    $r99 = $this->sendTaskId($nb, $targetRawat, '99', $waktuStr, 'BLOCK 2');
-                    if (!$r99['ok'] && ($r99['reason'] ?? '') !== 'already_in_db') {
-                        $this->db->insertTaskId($targetRawat, '99', $waktuStr);
-                    }
-                } else {
-                    // Fallback: If /antrean/batal returned 201/error, attempt sending Task 99 directly
-                    $this->log->warning("[BLOCK 2] /antrean/batal returned {$code} ({$msg}). Attempting fallback Task 99...");
-                    $r99 = $this->sendTaskId($nb, $targetRawat, '99', $waktuStr, 'BLOCK 2');
-                    if ($r99['ok'] || ($r99['reason'] ?? '') === 'already_in_db' || ($r99['reason'] ?? '') === 'cancelled_on_bpjs') {
-                        $this->db->markCancellationAsSent($c['nomorreferensi'] ?? '', $nb);
-                        $this->log->info("[BLOCK 2] ✓ Fallback Task 99 accepted for booking {$nb}. Cancellation finalized.");
-                        $this->successCount++;
-                    } else {
-                        $this->log->warning("[BLOCK 2] ✗ Cancel and Task 99 failed for {$nb}: {$msg}");
-                        $this->failCount++;
-                    }
-                }
+                $this->dispatchCancellationWithTask99(
+                    $nb,
+                    $targetRawat,
+                    (string) ($c['keterangan'] ?? 'Dibatalkan'),
+                    (string) ($c['nomorreferensi'] ?? ''),
+                    $serviceDate,
+                    $waktuStr
+                );
             }
         }
 
@@ -334,7 +313,8 @@ class QueueProcessor
             }
 
             $kb = (string) $matched['kodebooking'];
-            $waktuStr = $p['tgl_registrasi'] . ' ' . ($p['jam_reg'] ?? '12:00:00');
+            $serviceDate = !empty($matched['tanggal']) ? (string) $matched['tanggal'] : (string) $p['tgl_registrasi'];
+            $waktuStr = $serviceDate . ' ' . ($p['jam_reg'] ?? '12:00:00');
 
             if (($matched['status'] ?? '') === 'Batal') {
                 $this->log->info("[BLOCK 2] {$noRawat} ({$kb}): already cancelled on BPJS — syncing local state");
@@ -346,32 +326,131 @@ class QueueProcessor
             }
 
             $this->log->info("[BLOCK 2] {$noRawat} ({$kb}): cancelled in SIMRS and active on BPJS — sending cancellation");
-            $result = $this->api->batalAntrean($kb, 'Dibatalkan oleh admin');
-            $code = (string) ($result['code'] ?? '');
-            $msg = (string) ($result['message'] ?? '');
+            $this->dispatchCancellationWithTask99(
+                $kb,
+                $noRawat,
+                'Dibatalkan oleh admin',
+                '',
+                $serviceDate,
+                $waktuStr,
+                $p
+            );
+        }
+    }
 
-            $isBatalSuccess = self::isCancellationResponse($code, $msg);
-            if ($isBatalSuccess) {
-                $this->db->saveToReferensiMobileJkn($p, $kb);
-                $this->db->markCancellationAsSent('', $kb);
-                $this->log->info("[BLOCK 2] ✓ Cancelled booking {$kb} on BPJS (code={$code})");
-                $this->successCount++;
-                $r99 = $this->sendTaskId($kb, $noRawat, '99', $waktuStr, 'BLOCK 2');
-                if (!$r99['ok'] && ($r99['reason'] ?? '') !== 'already_in_db') {
-                    $this->db->insertTaskId($noRawat, '99', $waktuStr);
-                }
-            } else {
-                $r99 = $this->sendTaskId($kb, $noRawat, '99', $waktuStr, 'BLOCK 2');
-                if ($r99['ok'] || ($r99['reason'] ?? '') === 'already_in_db' || ($r99['reason'] ?? '') === 'cancelled_on_bpjs') {
-                    $this->db->saveToReferensiMobileJkn($p, $kb);
-                    $this->db->markCancellationAsSent('', $kb);
-                    $this->log->info("[BLOCK 2] ✓ Fallback Task 99 accepted for booking {$kb}. Cancellation finalized.");
-                    $this->successCount++;
-                } else {
-                    $this->log->warning("[BLOCK 2] ✗ Cancel and Task 99 failed for {$kb}: {$msg}");
-                    $this->failCount++;
+    /**
+     * Dispatch /antrean/batal + Task 99 with safe monotonic timestamp fallback.
+     * Ensures bookings cancelled after Task 4 transition to 'Batal' via Task 99
+     * instead of failing with time_order or leaving BPJS stuck in 'Sedang dilayani'.
+     */
+    private function dispatchCancellationWithTask99(
+        string $kodebooking,
+        string $targetRawat,
+        string $keterangan,
+        string $nomorRef,
+        string $serviceDate,
+        string $candidateWaktu,
+        ?array $patientForRefSave = null
+    ): void {
+        $result = $this->api->batalAntrean($kodebooking, $keterangan);
+        $code   = (string) ($result['code'] ?? '');
+        $msg    = (string) ($result['message'] ?? '');
+
+        $isBatalSuccess = self::isCancellationResponse($code, $msg);
+        $isPostTask4Blocked = ($code === '201' && str_contains(strtolower($msg), 'tidak dapat membatalkan'));
+
+        // Proactively resolve a timestamp strictly > latest BPJS/local task when /antrean/batal is rejected
+        $waktuStr = $candidateWaktu;
+        if ($isPostTask4Blocked || !empty($serviceDate)) {
+            $bpjsTasks = [];
+            if ($isPostTask4Blocked) {
+                $ltRes = $this->api->getListTask($kodebooking);
+                if (!empty($ltRes['success']) && is_array($ltRes['data'])) {
+                    foreach ($ltRes['data'] as $t) {
+                        $tId = (string) ($t['taskid'] ?? '');
+                        if ($tId !== '') {
+                            $bpjsTasks[$tId] = $t;
+                        }
+                    }
                 }
             }
+            $localState = $this->db->loadTaskState($targetRawat);
+            $effectiveDate = !empty($serviceDate) ? $serviceDate : date('Y-m-d', strtotime($candidateWaktu) ?: time());
+            $waktuStr = self::resolveSafeCancelTimestamp($effectiveDate, $candidateWaktu, $bpjsTasks, $localState);
+        }
+
+        if ($isBatalSuccess) {
+            if ($patientForRefSave !== null) {
+                $this->db->saveToReferensiMobileJkn($patientForRefSave, $kodebooking);
+            }
+            $this->db->markCancellationAsSent($nomorRef, $kodebooking);
+            if ($isPostTask4Blocked) {
+                $this->log->info("[BLOCK 2] {$kodebooking}: /antrean/batal blocked post-service ({$code}) — escalating to safe-timestamp Task 99 ({$waktuStr})");
+            } else {
+                $this->log->info("[BLOCK 2] ✓ Cancelled booking {$kodebooking} on BPJS (code={$code})");
+            }
+            $this->successCount++;
+
+            $r99 = $this->sendTaskId($kodebooking, $targetRawat, '99', $waktuStr, 'BLOCK 2');
+            if (!$r99['ok'] && in_array($r99['reason'] ?? '', ['time_order', 'invalid_waktu'], true)) {
+                $ltRes = $this->api->getListTask($kodebooking);
+                $bpjsTasks = [];
+                foreach (($ltRes['data'] ?? []) as $t) {
+                    $tId = (string) ($t['taskid'] ?? '');
+                    if ($tId !== '') {
+                        $bpjsTasks[$tId] = $t;
+                    }
+                }
+                $retryWaktu = self::resolveSafeCancelTimestamp(
+                    !empty($serviceDate) ? $serviceDate : date('Y-m-d'),
+                    $waktuStr,
+                    $bpjsTasks,
+                    $this->db->loadTaskState($targetRawat)
+                );
+                if ($retryWaktu !== $waktuStr) {
+                    $this->log->info("[BLOCK 2] {$kodebooking}: retrying Task 99 with safe monotonic timestamp {$retryWaktu}");
+                    $r99 = $this->sendTaskId($kodebooking, $targetRawat, '99', $retryWaktu, 'BLOCK 2');
+                    $waktuStr = $retryWaktu;
+                }
+            }
+            if (!$r99['ok'] && ($r99['reason'] ?? '') !== 'already_in_db') {
+                $this->db->insertTaskId($targetRawat, '99', $waktuStr);
+            }
+            return;
+        }
+
+        // Fallback: /antrean/batal returned other error — try Task 99 with safe monotonic timestamp
+        $this->log->warning("[BLOCK 2] /antrean/batal returned {$code} ({$msg}). Attempting fallback Task 99 ({$waktuStr})...");
+        $r99 = $this->sendTaskId($kodebooking, $targetRawat, '99', $waktuStr, 'BLOCK 2');
+        if (!$r99['ok'] && in_array($r99['reason'] ?? '', ['time_order', 'invalid_waktu'], true)) {
+            $ltRes = $this->api->getListTask($kodebooking);
+            $bpjsTasks = [];
+            foreach (($ltRes['data'] ?? []) as $t) {
+                $tId = (string) ($t['taskid'] ?? '');
+                if ($tId !== '') {
+                    $bpjsTasks[$tId] = $t;
+                }
+            }
+            $retryWaktu = self::resolveSafeCancelTimestamp(
+                !empty($serviceDate) ? $serviceDate : date('Y-m-d'),
+                $waktuStr,
+                $bpjsTasks,
+                $this->db->loadTaskState($targetRawat)
+            );
+            if ($retryWaktu !== $waktuStr) {
+                $r99 = $this->sendTaskId($kodebooking, $targetRawat, '99', $retryWaktu, 'BLOCK 2');
+            }
+        }
+        if ($r99['ok'] || ($r99['reason'] ?? '') === 'already_in_db' || ($r99['reason'] ?? '') === 'cancelled_on_bpjs') {
+            if ($patientForRefSave !== null) {
+                $this->db->saveToReferensiMobileJkn($patientForRefSave, $kodebooking);
+            }
+            $this->db->markCancellationAsSent($nomorRef, $kodebooking);
+            $this->log->info("[BLOCK 2] ✓ Fallback Task 99 accepted for booking {$kodebooking}. Cancellation finalized.");
+            $this->successCount++;
+        } else {
+            $this->log->warning("[BLOCK 2] ✗ Cancel and Task 99 failed for {$kodebooking}: {$msg}");
+            $this->failCount++;
         }
     }
 
@@ -988,11 +1067,12 @@ class QueueProcessor
             return;
         }
 
-        // Purge stale local Task 99 if registration is active in SIMRS
-        if (($state['99'] ?? '') !== '' && ($patient['stts'] ?? '') !== 'Batal') {
-            $this->log->info("[{$label}] {$noRawat}: purging stale local Task 99 for active patient (stts='{$patient['stts']}')");
-            $this->db->deleteTaskId($noRawat, '99');
-            $state['99'] = '';
+        // Preserve local Task 99 if BPJS already finalized this booking as Batal (avoid auto-sync/purge flip-flop)
+        $hasLocal99 = ($state['99'] ?? '') !== '';
+        $purgeCandidate99 = $hasLocal99 && ($patient['stts'] ?? '') !== 'Batal';
+        if ($purgeCandidate99 && $bpjsStatus === 'Batal') {
+            $this->log->debug("[{$label}] {$noRawat}: BPJS already finalized cancellation (Batal) — preserving local Task 99");
+            return;
         }
 
         // Determine prescription info from pre-loaded data (Fix #5)
@@ -1026,12 +1106,23 @@ class QueueProcessor
             $isCompleted = false;
         }
 
-        // Bidirectional auto-healing: only sync/double-check BPJS API if patient is NOT fully completed locally and not cancelled
+        // Bidirectional auto-healing: only sync/double-check BPJS API if patient is NOT fully completed locally and not cancelled (or verifying local Task 99)
         $bpjsTasks = [];
-        if (!$isCompleted && ($state['99'] ?? '') === '') {
+        if ((!$isCompleted && !$hasLocal99) || $purgeCandidate99) {
             $bpjsTasks = $this->syncTaskStateFromBpjs($kodebooking, $noRawat, $state, $label, $bpjsStatus, $noResep);
         } else {
             $this->log->debug("[{$label}] {$noRawat}: patient is already completed locally or cancelled — skipping BPJS getlisttask verification");
+        }
+
+        if ($purgeCandidate99) {
+            if (self::shouldPurgeLocalTask99((string) ($patient['stts'] ?? ''), $bpjsTasks, $bpjsStatus)) {
+                $this->log->info("[{$label}] {$noRawat}: purging stale local Task 99 for active patient (stts='{$patient['stts']}', not cancelled on BPJS)");
+                $this->db->deleteTaskId($noRawat, '99');
+                $state['99'] = '';
+            } else {
+                $this->log->debug("[{$label}] {$noRawat}: BPJS confirmed Task 99 — skipping task chain without purging");
+                return;
+            }
         }
 
         // Terminal Guard: If patient is already completed (Task 7 completed or Task 5 completed without pharmacy) or cancelled, halt chain
@@ -2148,7 +2239,7 @@ class QueueProcessor
      * Safely parse BPJS datetime formats (d-m-Y H:i:s or Y-m-d H:i:s)
      * and normalize to standard Y-m-d H:i:s.
      */
-    private function parseBpjsDatetime(string $waktuStr): ?string
+    private static function parseBpjsDatetime(string $waktuStr): ?string
     {
         $waktuClean = trim(str_replace([' WIB', ' WITA', ' WIT'], '', $waktuStr));
         if (empty($waktuClean)) {
@@ -2599,6 +2690,110 @@ class QueueProcessor
         });
 
         return $candidates[0] ?? null;
+    }
+
+    /**
+     * Resolve a safe monotonic Task 99 timestamp on the queue's service date.
+     * Ensures timestamp > latest BPJS/local task (preventing time_order after Task 4)
+     * and keeps the date aligned with $serviceDate (clamped at 23:59:59 or $nowTs).
+     *
+     * @param array<string|int, mixed> $bpjsTasks
+     * @param array<string, string>    $localState
+     */
+    public static function resolveSafeCancelTimestamp(
+        string $serviceDate,
+        string $candidateWaktu,
+        array  $bpjsTasks = [],
+        array  $localState = [],
+        ?int   $nowTs = null
+    ): string {
+        $now = $nowTs ?? time();
+        $cleanDate = trim($serviceDate);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $cleanDate)) {
+            $candParsed = strtotime($candidateWaktu);
+            $cleanDate  = ($candParsed !== false) ? date('Y-m-d', $candParsed) : date('Y-m-d', $now);
+        }
+
+        $dayStart = strtotime("{$cleanDate} 00:00:00") ?: $now;
+        $dayEnd   = strtotime("{$cleanDate} 23:59:59") ?: $dayStart;
+
+        $maxTaskTs = 0;
+        foreach ($bpjsTasks as $tId => $t) {
+            if ((string) $tId === '99' || !is_array($t)) {
+                continue;
+            }
+            foreach (['wakturs', 'waktu'] as $k) {
+                $raw = $t[$k] ?? '';
+                if (is_numeric($raw) && (float) $raw > 0) {
+                    $ts = (int) round(((float) $raw) / 1000);
+                    if ($ts > $maxTaskTs) {
+                        $maxTaskTs = $ts;
+                    }
+                } elseif (is_string($raw) && trim($raw) !== '') {
+                    $parsed = self::parseBpjsDatetime($raw);
+                    $ts = $parsed ? strtotime($parsed) : false;
+                    if ($ts !== false && $ts > $maxTaskTs) {
+                        $maxTaskTs = $ts;
+                    }
+                }
+            }
+        }
+        for ($i = 1; $i <= 7; $i++) {
+            $w = $localState['waktu_' . $i] ?? '';
+            if (!empty($w) && !str_starts_with($w, '0000')) {
+                $ts = strtotime($w);
+                if ($ts !== false && $ts > $maxTaskTs) {
+                    $maxTaskTs = $ts;
+                }
+            }
+        }
+
+        $candTs = strtotime($candidateWaktu);
+        if ($candTs === false || date('Y-m-d', $candTs) !== $cleanDate) {
+            $timePart = ($candTs !== false) ? date('H:i:s', $candTs) : '12:00:00';
+            $candTs   = strtotime("{$cleanDate} {$timePart}") ?: $dayStart;
+        }
+
+        $targetTs   = $candTs;
+        $isToday    = (date('Y-m-d', $now) === $cleanDate);
+        $upperBound = $isToday ? min($now, $dayEnd) : $dayEnd;
+
+        if ($maxTaskTs > 0 && $targetTs <= $maxTaskTs) {
+            $bumped   = $maxTaskTs + 60;
+            $targetTs = ($isToday && $now > $bumped) ? $now : $bumped;
+        }
+
+        if ($targetTs > $upperBound) {
+            if ($maxTaskTs > 0 && $upperBound > $maxTaskTs) {
+                $targetTs = $upperBound;
+            } elseif ($maxTaskTs > 0 && ($maxTaskTs + 1) <= $dayEnd) {
+                $targetTs = $maxTaskTs + 1;
+            } else {
+                $targetTs = $upperBound;
+            }
+        }
+        if ($targetTs < $dayStart) {
+            $targetTs = $dayStart;
+        }
+
+        return date('Y-m-d H:i:s', $targetTs);
+    }
+
+    /**
+     * Decide whether local Task 99 may be purged for an active SIMRS registration.
+     * Never purge if BPJS already finalized cancellation (status=Batal or Task 99 exists).
+     *
+     * @param array<string, mixed> $bpjsTasks
+     */
+    public static function shouldPurgeLocalTask99(string $simrsStts, array $bpjsTasks, string $bpjsStatus = ''): bool
+    {
+        if ($simrsStts === 'Batal') {
+            return false;
+        }
+        if ($bpjsStatus === 'Batal' || isset($bpjsTasks['99'])) {
+            return false;
+        }
+        return true;
     }
 
     /**

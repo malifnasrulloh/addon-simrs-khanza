@@ -107,7 +107,8 @@ SELECT
     COALESCE(r.no_rawat, '') as no_rawat_batal, 
     b.nomorreferensi, 
     b.keterangan, 
-    b.tanggalbatal 
+    b.tanggalbatal,
+    COALESCE(r.tanggalperiksa, DATE(b.tanggalbatal)) as tanggalperiksa
 FROM referensi_mobilejkn_bpjs_batal b
 LEFT JOIN referensi_mobilejkn_bpjs r ON r.nobooking = b.nobooking
 WHERE b.statuskirim = 'Belum'
@@ -128,7 +129,8 @@ SELECT
         WHEN rp.no_rawat IS NULL THEN 'Pendaftaran dihapus di SIMRS'
         ELSE 'Batal periksa di SIMRS'
     END as keterangan, 
-    COALESCE(CONCAT(rp.tgl_registrasi, ' ', rp.jam_reg), CONCAT(r.tanggalperiksa, ' 12:00:00')) as tanggalbatal
+    COALESCE(CONCAT(rp.tgl_registrasi, ' ', rp.jam_reg), CONCAT(r.tanggalperiksa, ' 12:00:00')) as tanggalbatal,
+    r.tanggalperiksa
 FROM referensi_mobilejkn_bpjs r
 LEFT JOIN reg_periksa rp ON rp.no_rawat = r.no_rawat AND rp.no_rkm_medis = r.norm
 WHERE r.statuskirim = 'Sudah'
@@ -154,7 +156,8 @@ SELECT
     COALESCE(r.no_rawat, '') as no_rawat_batal, 
     r.nomorreferensi, 
     CONCAT('Duplikasi antrean Mobile JKN (pasien dilayani via no_rawat ', rp2.no_rawat, ')') as keterangan, 
-    CONCAT(rp2.tgl_registrasi, ' ', rp2.jam_reg) as tanggalbatal
+    CONCAT(rp2.tgl_registrasi, ' ', rp2.jam_reg) as tanggalbatal,
+    r.tanggalperiksa
 FROM referensi_mobilejkn_bpjs r
 INNER JOIN maping_poli_bpjs mp ON mp.kd_poli_bpjs = r.kodepoli
 INNER JOIN reg_periksa rp2 ON rp2.no_rkm_medis = r.norm 
@@ -199,10 +202,18 @@ SQL;
     public function markCancellationAsSent(string $nomorreferensi, string $nobooking = ''): bool
     {
         if ($this->dryRun) return true;
-        if (!empty($nomorreferensi)) {
+        if (!empty($nomorreferensi) && !empty($nobooking)) {
+            $sql = "UPDATE referensi_mobilejkn_bpjs_batal SET statuskirim = 'Sudah' WHERE nomorreferensi = :ref OR nobooking = :nb";
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute(['ref' => $nomorreferensi, 'nb' => $nobooking]);
+        } elseif (!empty($nomorreferensi)) {
             $sql = "UPDATE referensi_mobilejkn_bpjs_batal SET statuskirim = 'Sudah' WHERE nomorreferensi = :ref";
             $stmt = $this->pdo->prepare($sql);
             $stmt->execute(['ref' => $nomorreferensi]);
+        } elseif (!empty($nobooking)) {
+            $sql = "UPDATE referensi_mobilejkn_bpjs_batal SET statuskirim = 'Sudah' WHERE nobooking = :nb";
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute(['nb' => $nobooking]);
         }
         if (!empty($nobooking)) {
             $sql2 = "UPDATE referensi_mobilejkn_bpjs SET status = 'Batal' WHERE nobooking = :nb";

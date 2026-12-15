@@ -198,7 +198,20 @@ foreach ($dates as $tgl) {
         if (!empty($tState['3']) && $activeRef) {
             $w3  = $tState['waktu_3'] ?? '';
             $val = $activeRef['validasi'] ?? '';
-            if (($activeRef['status'] ?? '') === 'Belum' || ($val > '2000-01-01' && $w3 !== '' && $w3 < $val)) {
+            $regDt = trim(($reg['tgl_registrasi'] ?? '') . ' ' . ($reg['jam_reg'] ?? ''));
+            $refAnchors = [];
+            if ($val > '2000-01-01') {
+                $tVal = strtotime($val);
+                if ($tVal !== false) $refAnchors[] = $tVal;
+            }
+            if ($regDt !== '') {
+                $tReg = strtotime($regDt);
+                if ($tReg !== false) $refAnchors[] = $tReg;
+            }
+            $w3Ts = ($w3 !== '') ? strtotime($w3) : false;
+            $minAnchorTs = !empty($refAnchors) ? min($refAnchors) : false;
+            $isSignificantlyBefore = ($w3Ts !== false && $minAnchorTs !== false && ($minAnchorTs - $w3Ts) > 300);
+            if (($activeRef['status'] ?? '') === 'Belum' || $isSignificantlyBefore) {
                 $anomalies['premature_or_before_checkin'][] = [
                     'tgl' => $tgl, 'no_rawat' => $nr, 'nobooking' => $activeRef['nobooking'],
                     'ref_status' => $activeRef['status'], 'validasi' => $val, 'waktu_3' => $w3
@@ -206,8 +219,9 @@ foreach ($dates as $tgl) {
             }
         }
 
-        // Check post-grace stts=Belum without evidence (skip today unless past 21:00)
-        if ($reg['stts'] === 'Belum' && $mapped && $tgl < date('Y-m-d')) {
+        // Check post-grace stts=Belum without evidence ONLY if clinical/final tasks (4..7) were already sent
+        $hasPostAdmisiTask = !empty($tState['4']) || !empty($tState['5']) || !empty($tState['6']) || !empty($tState['7']);
+        if ($reg['stts'] === 'Belum' && $mapped && $tgl < date('Y-m-d') && $hasPostAdmisiTask) {
             $hasEv = isset($pemMap[$nr]) || isset($resepMap[$nr]);
             if (!$hasEv && (! $isJkn || !isset($sepMap[$nr]))) {
                 $anomalies['stts_belum_no_evidence'][] = [
@@ -296,16 +310,44 @@ foreach ($dates as $tgl) {
         }
     }
 
+    // Collect candidate no_rawat for unmatched BPJS rows to detect Ralan->Ranap transfers
+    $unmatchedRawats = [];
+    foreach ($bpjsRows as $b) {
+        $kb = (string) ($b['kodebooking'] ?? '');
+        if (!isset($matchedBpjsKbs[$kb])) {
+            $candNr = $refByNobooking[$kb]['no_rawat'] ?? $kb;
+            if ($candNr !== '') {
+                $unmatchedRawats[] = $candNr;
+            }
+        }
+    }
+    $ranapRawatSet = [];
+    if (!empty($unmatchedRawats)) {
+        $unmatchedRawats = array_values(array_unique($unmatchedRawats));
+        $ph = implode(',', array_fill(0, count($unmatchedRawats), '?'));
+        $stRanap = $pdo->prepare("SELECT no_rawat FROM reg_periksa WHERE no_rawat IN ($ph) AND status_lanjut = 'Ranap'");
+        $stRanap->execute($unmatchedRawats);
+        foreach ($stRanap->fetchAll() as $rr) {
+            $ranapRawatSet[$rr['no_rawat']] = true;
+        }
+    }
+    $simrsCounts['ranap_transfer'] = 0;
+
     foreach ($bpjsRows as $b) {
         $kb = (string) ($b['kodebooking'] ?? '');
         $st = $b['status'] ?? '';
         if (!isset($matchedBpjsKbs[$kb])) {
             $ref = $refByNobooking[$kb] ?? null;
-            $anomalies['bpjs_not_in_simrs'][] = [
-                'tgl' => $tgl, 'kodebooking' => $kb, 'bpjs_status' => $st,
-                'sumberdata' => $b['sumberdata'] ?? '', 'in_ref' => $ref !== null,
-                'ref_status' => $ref['status'] ?? null, 'ref_no_rawat' => $ref['no_rawat'] ?? null,
-            ];
+            $candNr = $ref['no_rawat'] ?? $kb;
+            if (isset($ranapRawatSet[$candNr])) {
+                $simrsCounts['ranap_transfer']++;
+            } else {
+                $anomalies['bpjs_not_in_simrs'][] = [
+                    'tgl' => $tgl, 'kodebooking' => $kb, 'bpjs_status' => $st,
+                    'sumberdata' => $b['sumberdata'] ?? '', 'in_ref' => $ref !== null,
+                    'ref_status' => $ref['status'] ?? null, 'ref_no_rawat' => $ref['no_rawat'] ?? null,
+                ];
+            }
         }
         if ($st !== 'Selesai dilayani' && $st !== 'Batal') {
             $entry = [
