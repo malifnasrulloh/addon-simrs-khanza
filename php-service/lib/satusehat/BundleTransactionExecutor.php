@@ -15,23 +15,27 @@ final class BundleTransactionExecutor
     private OrchestratorStateStore $stateStore;
     private Logger $log;
     private string $orgId;
+    private int $txChunkSize;
 
     public function __construct(
         SatuSehatClient $api,
         \PDO $mysql,
         OrchestratorStateStore $stateStore,
         Logger $log,
-        string $orgId
+        string $orgId,
+        int $txChunkSize = 100
     ) {
         $this->api = $api;
         $this->mysql = $mysql;
         $this->stateStore = $stateStore;
         $this->log = $log;
         $this->orgId = $orgId;
+        $this->txChunkSize = max(1, $txChunkSize);
     }
 
     /**
-     * Execute a built visit Bundle transaction.
+     * Execute a built visit Bundle transaction (auto-chunked to $txChunkSize entries
+     * with cross-chunk urn:uuid resolution and upstream failure cascading).
      *
      * @return array{status:string, sent:int, isolated:int, network_unknown:bool}
      */
@@ -62,80 +66,156 @@ final class BundleTransactionExecutor
             }
         }
 
-        $res = $this->api->postBundle($bundle);
-        $code = (int) ($res['code'] ?? 0);
+        $totalEntries = count($entries);
+        $resolvedByUuid = [];
+        $heldFullUrls = [];
+        $totalSent = 0;
+        $totalIsolated = 0;
 
-        // Uncertain outcome (timeout / 5xx) — NEVER blind-retry POST (Rule 20002)
-        if ($code === 0 || $code >= 500) {
-            $msg = (string) ($res['message'] ?? "HTTP {$code}");
-            $this->stateStore->markVisitStatus($noRawat, 'NETWORK_UNKNOWN', $msg);
-            $this->log->warning("[TX-BUNDLE] {$noRawat}: Uncertain outcome (HTTP {$code}) — marked NETWORK_UNKNOWN (no blind retry).");
-            return ['status' => 'network_unknown', 'sent' => 0, 'isolated' => 0, 'network_unknown' => true];
-        }
+        for ($offset = 0; $offset < $totalEntries; $offset += $this->txChunkSize) {
+            $chunkEntries = array_slice($entries, $offset, $this->txChunkSize);
+            $chunkMetas = array_slice($metas, $offset, $this->txChunkSize);
 
-        // HTTP 2xx transaction-response
-        if (!empty($res['success']) && isset($res['data']['entry']) && is_array($res['data']['entry'])) {
-            $sentCount = $this->persistTransactionResponse($entries, $metas, $res['data']['entry']);
-            $status = empty($builtVisit['held']) ? 'DONE' : 'PARTIAL_ERROR';
-            $this->stateStore->markVisitStatus($noRawat, $status, null);
-            return [
-                'status'          => empty($builtVisit['held']) ? 'success' : 'partial',
-                'sent'            => $sentCount,
-                'isolated'        => 0,
-                'network_unknown' => false,
-            ];
-        }
-
-        // HTTP 400/422: attempt OperationOutcome isolation + 1 clean retry
-        if (in_array($code, [400, 422], true)) {
-            $badIndices = self::extractFailingIndices($res['data'] ?? []);
-            if ($badIndices !== []) {
-                $isolatedCount = 0;
-                $badFullUrls = [];
-                foreach ($badIndices as $idx) {
-                    if (isset($metas[$idx], $entries[$idx])) {
-                        $m = $metas[$idx];
-                        $errState = $this->classifyFailureState($res);
-                        $errMsg = SatuSehatClient::extractErrorMsg($res);
-                        $this->stateStore->markEntryFailure($m['resource_type'], $m['local_key'], $errState, $errMsg);
-                        $badFullUrls[$entries[$idx]['fullUrl']] = true;
-                        $isolatedCount++;
+            // Hold any entries referencing a parent failed in an earlier chunk
+            if ($heldFullUrls !== []) {
+                [$activeEntries, $activeMetas] = $this->pruneBadEntries($chunkEntries, $chunkMetas, $heldFullUrls);
+                $droppedUrls = [];
+                foreach ($activeEntries as $ae) {
+                    if (!empty($ae['fullUrl'])) {
+                        $droppedUrls[$ae['fullUrl']] = true;
                     }
                 }
-
-                // Prune isolated entries + any children referencing their urn:uuid
-                [$cleanEntries, $cleanMetas] = $this->pruneBadEntries($entries, $metas, $badFullUrls);
-                if (!empty($cleanEntries)) {
-                    $retryBundle = $bundle;
-                    $retryBundle['entry'] = $cleanEntries;
-                    $retryRes = $this->api->postBundle($retryBundle);
-                    $retryCode = (int) ($retryRes['code'] ?? 0);
-
-                    if ($retryCode === 0 || $retryCode >= 500) {
-                        $this->stateStore->markVisitStatus($noRawat, 'NETWORK_UNKNOWN', "Clean retry HTTP {$retryCode}");
-                        return ['status' => 'network_unknown', 'sent' => 0, 'isolated' => $isolatedCount, 'network_unknown' => true];
-                    }
-
-                    if (!empty($retryRes['success']) && isset($retryRes['data']['entry'])) {
-                        $sentCount = $this->persistTransactionResponse($cleanEntries, $cleanMetas, $retryRes['data']['entry']);
-                        $this->stateStore->markVisitStatus($noRawat, 'PARTIAL_ERROR', "Isolated {$isolatedCount} entry");
-                        return [
-                            'status'          => 'partial',
-                            'sent'            => $sentCount,
-                            'isolated'        => $isolatedCount,
-                            'network_unknown' => false,
-                        ];
+                foreach ($chunkEntries as $ci => $ce) {
+                    $cu = (string) ($ce['fullUrl'] ?? '');
+                    if ($cu !== '' && !isset($droppedUrls[$cu])) {
+                        $heldFullUrls[$cu] = true;
+                        $totalIsolated++;
+                        if (isset($chunkMetas[$ci])) {
+                            $cm = $chunkMetas[$ci];
+                            $this->stateStore->markEntryFailure($cm['resource_type'], $cm['local_key'], 'failed_rule', 'Held: upstream dependency failed in earlier chunk');
+                        }
                     }
                 }
+                $chunkEntries = $activeEntries;
+                $chunkMetas = $activeMetas;
             }
 
-            // Fallback: sequential per-resource POST so healthy Encounter & siblings still enter
-            return $this->fallbackPerResource($noRawat, $entries, $metas);
+            if ($chunkEntries === []) {
+                continue;
+            }
+
+            // Rewrite urn:uuid references whose parents resolved in prior chunks
+            if ($resolvedByUuid !== []) {
+                foreach ($chunkEntries as &$ce) {
+                    $dummy = false;
+                    $ce['resource'] = self::rewriteUuidMap($ce['resource'], $resolvedByUuid, $dummy);
+                }
+                unset($ce);
+            }
+
+            $chunkBundle = $bundle;
+            $chunkBundle['entry'] = $chunkEntries;
+
+            $res = $this->api->postBundle($chunkBundle);
+            $code = (int) ($res['code'] ?? 0);
+
+            // Uncertain outcome (timeout / 5xx) — NEVER blind-retry POST or send further chunks
+            if ($code === 0 || $code >= 500) {
+                $msg = (string) ($res['message'] ?? "HTTP {$code}");
+                $this->stateStore->markVisitStatus($noRawat, 'NETWORK_UNKNOWN', $msg);
+                $this->log->warning("[TX-BUNDLE] {$noRawat}: Uncertain outcome (HTTP {$code}) — marked NETWORK_UNKNOWN (no blind retry).");
+                return ['status' => 'network_unknown', 'sent' => $totalSent, 'isolated' => $totalIsolated, 'network_unknown' => true];
+            }
+
+            // HTTP 2xx transaction-response
+            if (!empty($res['success']) && isset($res['data']['entry']) && is_array($res['data']['entry'])) {
+                $totalSent += $this->persistTransactionResponse($chunkEntries, $chunkMetas, $res['data']['entry'], $resolvedByUuid);
+                continue;
+            }
+
+            // HTTP 400/422: OperationOutcome isolation + 1 clean retry or chunk fallback
+            if (in_array($code, [400, 422], true)) {
+                $badIndices = self::extractFailingIndices($res['data'] ?? []);
+                if ($badIndices !== []) {
+                    $badFullUrls = [];
+                    $errState = $this->classifyFailureState($res);
+                    $errMsg = SatuSehatClient::extractErrorMsg($res);
+                    foreach ($badIndices as $idx) {
+                        if (isset($chunkMetas[$idx], $chunkEntries[$idx])) {
+                            $m = $chunkMetas[$idx];
+                            $this->stateStore->markEntryFailure($m['resource_type'], $m['local_key'], $errState, $errMsg);
+                            $badUrl = (string) ($chunkEntries[$idx]['fullUrl'] ?? '');
+                            if ($badUrl !== '') {
+                                $badFullUrls[$badUrl] = true;
+                                $heldFullUrls[$badUrl] = true;
+                            }
+                            $totalIsolated++;
+                        }
+                    }
+
+                    [$cleanEntries, $cleanMetas] = $this->pruneBadEntries($chunkEntries, $chunkMetas, $badFullUrls);
+                    $keptUrls = [];
+                    foreach ($cleanEntries as $ke) {
+                        if (!empty($ke['fullUrl'])) {
+                            $keptUrls[$ke['fullUrl']] = true;
+                        }
+                    }
+                    foreach ($chunkEntries as $ce) {
+                        $cu = (string) ($ce['fullUrl'] ?? '');
+                        if ($cu !== '' && !isset($keptUrls[$cu]) && !isset($badFullUrls[$cu])) {
+                            $heldFullUrls[$cu] = true;
+                            $totalIsolated++;
+                        }
+                    }
+
+                    if (!empty($cleanEntries)) {
+                        $retryBundle = $chunkBundle;
+                        $retryBundle['entry'] = $cleanEntries;
+                        $retryRes = $this->api->postBundle($retryBundle);
+                        $retryCode = (int) ($retryRes['code'] ?? 0);
+
+                        if ($retryCode === 0 || $retryCode >= 500) {
+                            $this->stateStore->markVisitStatus($noRawat, 'NETWORK_UNKNOWN', "Clean retry HTTP {$retryCode}");
+                            return ['status' => 'network_unknown', 'sent' => $totalSent, 'isolated' => $totalIsolated, 'network_unknown' => true];
+                        }
+
+                        if (!empty($retryRes['success']) && isset($retryRes['data']['entry'])) {
+                            $totalSent += $this->persistTransactionResponse($cleanEntries, $cleanMetas, $retryRes['data']['entry'], $resolvedByUuid);
+                            continue;
+                        }
+
+                        $fb = $this->fallbackPerResourceChunk($noRawat, $cleanEntries, $cleanMetas, $resolvedByUuid, $heldFullUrls);
+                        $totalSent += $fb['sent'];
+                        $totalIsolated += $fb['isolated'];
+                        if ($fb['network_unknown']) {
+                            return ['status' => 'network_unknown', 'sent' => $totalSent, 'isolated' => $totalIsolated, 'network_unknown' => true];
+                        }
+                    }
+                    continue;
+                }
+
+                $fb = $this->fallbackPerResourceChunk($noRawat, $chunkEntries, $chunkMetas, $resolvedByUuid, $heldFullUrls);
+                $totalSent += $fb['sent'];
+                $totalIsolated += $fb['isolated'];
+                if ($fb['network_unknown']) {
+                    return ['status' => 'network_unknown', 'sent' => $totalSent, 'isolated' => $totalIsolated, 'network_unknown' => true];
+                }
+                continue;
+            }
+
+            // Other non-retryable failure (e.g. 401/403)
+            $this->stateStore->markVisitStatus($noRawat, 'PARTIAL_ERROR', "HTTP {$code}");
+            return ['status' => 'failed', 'sent' => $totalSent, 'isolated' => $totalIsolated, 'network_unknown' => false];
         }
 
-        // Other non-retryable failure (e.g. 401/403)
-        $this->stateStore->markVisitStatus($noRawat, 'PARTIAL_ERROR', "HTTP {$code}");
-        return ['status' => 'failed', 'sent' => 0, 'isolated' => 0, 'network_unknown' => false];
+        $hasPartial = !empty($builtVisit['held']) || $totalIsolated > 0;
+        $this->stateStore->markVisitStatus($noRawat, $hasPartial ? 'PARTIAL_ERROR' : 'DONE', $totalIsolated > 0 ? "Isolated {$totalIsolated} entry" : null);
+        return [
+            'status'          => $totalSent > 0 ? ($hasPartial ? 'partial' : 'success') : ($totalIsolated > 0 ? 'failed' : 'success'),
+            'sent'            => $totalSent,
+            'isolated'        => $totalIsolated,
+            'network_unknown' => false,
+        ];
     }
 
     /**
@@ -162,11 +242,15 @@ final class BundleTransactionExecutor
         return $recovered;
     }
 
-    private function fallbackPerResource(string $noRawat, array $entries, array $metas): array
-    {
+    private function fallbackPerResourceChunk(
+        string $noRawat,
+        array $entries,
+        array $metas,
+        array &$resolvedByUuid,
+        array &$heldFullUrls
+    ): array {
         $sent = 0;
         $isolated = 0;
-        $resolvedByUuid = [];
         $networkUnknown = false;
 
         foreach ($entries as $i => $entry) {
@@ -177,10 +261,13 @@ final class BundleTransactionExecutor
                 continue;
             }
 
-            // Rewrite any urn:uuid referencing already-sent parents in this fallback loop
+            // Rewrite any urn:uuid referencing already-sent parents across chunks or fallback loop
             $unresolvedDep = false;
             $payload = self::rewriteUuidMap($payload, $resolvedByUuid, $unresolvedDep);
             if ($unresolvedDep) {
+                if ($fullUrl !== '') {
+                    $heldFullUrls[$fullUrl] = true;
+                }
                 $isolated++;
                 continue;
             }
@@ -226,23 +313,21 @@ final class BundleTransactionExecutor
                     }
                 }
                 $this->stateStore->markEntryFailure($meta['resource_type'], $meta['local_key'], $state, SatuSehatClient::extractErrorMsg($res));
+                if ($fullUrl !== '') {
+                    $heldFullUrls[$fullUrl] = true;
+                }
                 $isolated++;
             }
         }
 
-        if (!$networkUnknown) {
-            $this->stateStore->markVisitStatus($noRawat, $isolated > 0 ? 'PARTIAL_ERROR' : 'DONE', null);
-        }
-
         return [
-            'status'          => $networkUnknown ? 'network_unknown' : ($sent > 0 ? ($isolated > 0 ? 'partial' : 'success') : 'failed'),
             'sent'            => $sent,
             'isolated'        => $isolated,
             'network_unknown' => $networkUnknown,
         ];
     }
 
-    private function persistTransactionResponse(array $reqEntries, array $metas, array $respEntries): int
+    private function persistTransactionResponse(array $reqEntries, array $metas, array $respEntries, array &$resolvedByUuid = []): int
     {
         $byUrl = [];
         foreach ($reqEntries as $i => $req) {
@@ -272,6 +357,11 @@ final class BundleTransactionExecutor
             }
 
             $meta = $metas[$idx];
+            $reqFullUrl = (string) ($reqEntries[$idx]['fullUrl'] ?? '');
+            $fhirType = (string) ($meta['fhir_type'] ?? ($reqEntries[$idx]['resource']['resourceType'] ?? ''));
+            if ($reqFullUrl !== '' && $fhirType !== '') {
+                $resolvedByUuid[$reqFullUrl] = "{$fhirType}/{$id}";
+            }
             if (!empty($meta['persist_keys'])) {
                 $this->persistId($meta['persist_keys'], $id);
             }

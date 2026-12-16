@@ -46,6 +46,7 @@ final class ClinicalConsentModule implements PlaybookModuleInterface
 
         $this->collectGeneralConsent($noRawat, $visit, $idPasien, $patientName, $encRef, $routeItem);
         $this->collectProcedureConsent($noRawat, $visit, $idPasien, $patientName, $encRef, $routeItem);
+        $this->collectDelayConsent($noRawat, $visit, $idPasien, $patientName, $encRef, $routeItem);
     }
 
     private function collectGeneralConsent(
@@ -116,6 +117,54 @@ final class ClinicalConsentModule implements PlaybookModuleInterface
                 $provisionType
             );
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Consent', 'Consent', "{$noRawat}|consent_tindakan|{$docKey}", $payload);
+        }
+    }
+
+    private function collectDelayConsent(
+        string $noRawat,
+        array $visit,
+        string $idPasien,
+        string $patientName,
+        string $encRef,
+        callable $routeItem
+    ): void {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT no_surat, tanggal, pelayanan_dilakukan, ditunda_karena, keterangan_ditunda, alternatif_diberikan
+                FROM persetujuan_penundaan_pelayanan
+                WHERE no_rawat = ?
+                ORDER BY tanggal ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return; // Keep backwards-compatible with minimal test schemas lacking this table
+        }
+
+        foreach ($rows as $idx => $row) {
+            $iso = PlaybookHelper::toUtcIso($row['tanggal'] ?? null, $visit['tgl_registrasi'] ?? null);
+            $docKey = PlaybookHelper::cleanText($row['no_surat'] ?? null) ?? (string) $idx;
+            $payload = $this->buildConsentPayload(
+                $idPasien,
+                $patientName,
+                $encRef,
+                $iso,
+                'treatment',
+                'Treatment',
+                'http://loinc.org',
+                '57016-8',
+                'Privacy policy acknowledgment Document',
+                'permit'
+            );
+            $descParts = array_filter([
+                PlaybookHelper::cleanText($row['pelayanan_dilakukan'] ?? null),
+                ($rk = PlaybookHelper::cleanText($row['ditunda_karena'] ?? null)) !== null ? "Alasan: {$rk}" : null,
+                ($ak = PlaybookHelper::cleanText($row['alternatif_diberikan'] ?? null)) !== null ? "Alternatif: {$ak}" : null,
+            ]);
+            if ($descParts !== []) {
+                $payload['category'][0]['text'] = substr('Persetujuan Penundaan Pelayanan: ' . implode(' | ', $descParts), 0, 250);
+            }
+            PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Consent', 'Consent', "{$noRawat}|consent_penundaan|{$docKey}", $payload);
         }
     }
 

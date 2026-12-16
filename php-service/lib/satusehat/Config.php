@@ -84,6 +84,11 @@ class SatuSehatConfig
      */
     public readonly int $bundleBatchSize;
     /**
+     * Maximum entries packed into a single Jalur A Bundle (type: transaction).
+     * Env: SATUSEHAT_TX_CHUNK_SIZE
+     */
+    public readonly int $txChunkSize;
+    /**
      * SQLite durability guarantee. 'NORMAL' (recommended; WAL mode keeps
      * crash-durability of committed transactions, much faster for the shared
      * state DB) or 'FULL' for maximum-power-loss safety.
@@ -190,6 +195,7 @@ class SatuSehatConfig
         $this->delayMode        = strtolower($this->get('SATUSEHAT_DELAY_MODE', 'adaptive'));
         $this->maxRps           = max(0.0, (float) $this->get('SATUSEHAT_MAX_RPS', '0'));
         $this->bundleBatchSize  = max(1, min(100, (int) $this->get('SATUSEHAT_BUNDLE_BATCH_SIZE', '25')));
+        $this->txChunkSize      = max(1, min(200, (int) $this->get('SATUSEHAT_TX_CHUNK_SIZE', '100')));
         $this->sqliteSync       = strtoupper($this->get('SATUSEHAT_SQLITE_SYNC', 'NORMAL'));
         $this->playbookModulesEnabled = $this->get('SATUSEHAT_PLAYBOOK_MODULES_ENABLED', 'true') !== 'false';
         $this->claimModuleEnabled     = $this->get('SATUSEHAT_ENABLE_CLAIM_MODULE', 'false') === 'true';

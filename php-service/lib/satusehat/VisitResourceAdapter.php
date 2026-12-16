@@ -651,6 +651,10 @@ final class VisitResourceAdapter
                 foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
                     $ctx = array_merge($visit, $row, ['status' => $status]);
                     $allergyData = $this->allergyDict->lookup((string) ($row['alergi'] ?? ''));
+                    if (!SatuSehatAllergyDictionary::isSendable($allergyData)) {
+                        $this->log->debug("[ADAPTER] {$noRawat}: Skipping unmapped allergy keyword '{$row['alergi']}'");
+                        continue;
+                    }
                     $existingId = trim((string) ($row['id_allergy'] ?? ''));
                     $payload = SatuSehatPayloadBuilder::allergyIntolerance(
                         $ctx,
@@ -921,6 +925,7 @@ final class VisitResourceAdapter
             $racRows = $stmtRac->fetchAll(PDO::FETCH_ASSOC);
 
             $seq = [];
+            $emittedMedReqKeys = [];
             foreach (array_merge($regRows, $racRows) as $row) {
                 $resepKey = (string) ($row['no_resep'] ?? '');
                 $seq[$resepKey] = ($seq[$resepKey] ?? 0) + 1;
@@ -941,6 +946,7 @@ final class VisitResourceAdapter
                     ? ['no_resep' => $row['no_resep'], 'kode_brng' => $row['kode_brng'], 'no_racik' => $row['no_racik']]
                     : ['no_resep' => $row['no_resep'], 'kode_brng' => $row['kode_brng']];
                 $mrLocalKey = $isRacikan ? "{$row['no_resep']}|{$row['kode_brng']}|{$row['no_racik']}" : "{$row['no_resep']}|{$row['kode_brng']}";
+                $emittedMedReqKeys["{$row['no_resep']}|{$row['kode_brng']}"] = $mrLocalKey;
                 $routeItem('MedicationRequest', $mrLocalKey, $mrId, [
                     'table'  => $mrTable,
                     'id_col' => 'id_medicationrequest',
@@ -975,7 +981,7 @@ final class VisitResourceAdapter
                        ap.aturan, ro.no_resep,
                        IFNULL(ssml.id_lokasi_satusehat, '') AS id_lokasi_satusehat,
                        IFNULL(bm.nm_bangsal, '') AS nm_bangsal,
-                       IFNULL(ssmr.id_medicationrequest, '') AS id_medicationrequest,
+                       COALESCE(NULLIF(ssmr.id_medicationrequest, ''), NULLIF(ssmrr.id_medicationrequest, ''), '') AS id_medicationrequest,
                        IFNULL(ssmd.id_medicationdispanse, '') AS id_medicationdispense
                 FROM resep_obat ro
                 LEFT JOIN pegawai peg ON peg.nik = ro.kd_dokter
@@ -988,16 +994,33 @@ final class VisitResourceAdapter
                 LEFT JOIN bangsal bm ON bm.kd_bangsal = dpo.kd_bangsal
                 LEFT JOIN satu_sehat_mapping_lokasi_depo_farmasi ssml ON ssml.kd_bangsal = bm.kd_bangsal
                 LEFT JOIN satu_sehat_medicationrequest ssmr ON ssmr.no_resep = ro.no_resep AND ssmr.kode_brng = dpo.kode_brng
+                LEFT JOIN (
+                    SELECT no_resep, kode_brng, MAX(id_medicationrequest) AS id_medicationrequest
+                    FROM satu_sehat_medicationrequest_racikan
+                    GROUP BY no_resep, kode_brng
+                ) ssmrr ON ssmrr.no_resep = ro.no_resep AND ssmrr.kode_brng = dpo.kode_brng
                 LEFT JOIN satu_sehat_medicationdispense ssmd ON ssmd.no_rawat = dpo.no_rawat
                     AND ssmd.tgl_perawatan = dpo.tgl_perawatan AND ssmd.jam = dpo.jam
                     AND ssmd.kode_brng = dpo.kode_brng AND ssmd.no_batch = dpo.no_batch AND ssmd.no_faktur = dpo.no_faktur
                 WHERE ro.no_rawat = ? AND dpo.status IN ('Ralan', 'Ranap')
+                  AND (
+                    EXISTS (SELECT 1 FROM resep_dokter rd WHERE rd.no_resep = ro.no_resep AND rd.kode_brng = dpo.kode_brng)
+                    OR EXISTS (SELECT 1 FROM resep_dokter_racikan_detail rdrd WHERE rdrd.no_resep = ro.no_resep AND rdrd.kode_brng = dpo.kode_brng)
+                  )
             ");
             $stmtDpo->execute([$noRawat]);
             foreach ($stmtDpo->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $ctx = array_merge($visit, $row);
                 $existingId = trim((string) ($row['id_medicationdispense'] ?? ''));
                 $idMedReq = trim((string) ($row['id_medicationrequest'] ?? ''));
+                if ($idMedReq === '' || $idMedReq === '-') {
+                    $mrFallbackKey = $emittedMedReqKeys["{$row['no_resep']}|{$row['kode_brng']}"] ?? '';
+                    if ($mrFallbackKey === '') {
+                        $this->log->debug("[ADAPTER] {$noRawat}: Skipping MedicationDispense {$row['kode_brng']} without authorizingPrescription");
+                        continue;
+                    }
+                    $idMedReq = 'ref:' . $mrFallbackKey;
+                }
                 $payload = SatuSehatPayloadBuilder::medicationDispense(
                     $this->config->orgId,
                     $ctx,

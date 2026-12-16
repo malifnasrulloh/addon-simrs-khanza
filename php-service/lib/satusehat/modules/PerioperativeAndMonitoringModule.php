@@ -61,6 +61,11 @@ final class PerioperativeAndMonitoringModule implements PlaybookModuleInterface
         $this->collectGdsSerial($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
         $this->collectPneumoniaSeverityIndex($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
         $this->collectInternalReferrals($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectPewsDewasa($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectPewsAnak($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectMeowsObstetri($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectManajemenNyeri($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectObservasiRanap($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
     }
 
     private function collectAnesthesiaAndChecklist(
@@ -238,8 +243,7 @@ final class PerioperativeAndMonitoringModule implements PlaybookModuleInterface
             FROM pemantauan_ews_neonatus e
             LEFT JOIN pegawai pg ON pg.nik = e.nip
             WHERE e.no_rawat = ?
-            ORDER BY e.tanggal DESC
-            LIMIT 12
+            ORDER BY e.tanggal ASC
         ");
         $st->execute([$noRawat]);
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $idx => $row) {
@@ -543,6 +547,254 @@ final class PerioperativeAndMonitoringModule implements PlaybookModuleInterface
                 $sr['locationReference'] = [['reference' => "Location/{$locId}"]];
             }
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'ServiceRequest', 'ServiceRequest', "{$noRawat}|rujuk_internal|{$row['kd_poli']}|{$idx}", $sr);
+        }
+    }
+
+    /**
+     * Emit separate Observation items per clinical parameter / score without per-visit row caps.
+     *
+     * @param array<string,array{key:string,cat:array{string,string},loinc:array{string,string},kind:string,unit?:string,ucum?:string,min?:float,max?:float}> $paramDefs
+     */
+    private function emitMonitoringParams(
+        string $noRawat,
+        string $prefix,
+        string $dtStr,
+        string $iso,
+        string $idPasien,
+        string $patientName,
+        string $perfId,
+        string $encRef,
+        array $row,
+        array $paramDefs,
+        callable $routeItem
+    ): void {
+        foreach ($paramDefs as $col => $def) {
+            $raw = $row[$col] ?? null;
+            if ($raw === null || trim((string) $raw) === '' || trim((string) $raw) === '-') {
+                continue;
+            }
+            $valField = null;
+            if ($def['kind'] === 'score') {
+                $num = PlaybookHelper::parseFloat($raw);
+                if ($num === null || $num < 0) {
+                    continue;
+                }
+                $valField = ['valueQuantity' => ['value' => $num, 'unit' => '{score}', 'system' => 'http://unitsofmeasure.org', 'code' => '{score}']];
+            } elseif ($def['kind'] === 'qty') {
+                $num = PlaybookHelper::parsePositiveFloat($raw, $def['min'] ?? 0.01, $def['max'] ?? 100000.0);
+                if ($num === null) {
+                    continue;
+                }
+                $valField = ['valueQuantity' => ['value' => $num, 'unit' => $def['unit'] ?? '', 'system' => 'http://unitsofmeasure.org', 'code' => $def['ucum'] ?? '']];
+            } else {
+                $txt = PlaybookHelper::cleanText($raw);
+                if ($txt === null) {
+                    continue;
+                }
+                $valField = ['valueString' => substr($txt, 0, 250)];
+            }
+
+            $obs = PlaybookHelper::buildObservation(
+                $idPasien,
+                $patientName,
+                $perfId,
+                $encRef,
+                $def['cat'][0],
+                $def['cat'][1],
+                [['system' => 'http://loinc.org', 'code' => $def['loinc'][0], 'display' => $def['loinc'][1]]],
+                $iso,
+                $valField
+            );
+            PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|{$prefix}|{$dtStr}|{$def['key']}", $obs);
+        }
+    }
+
+    private function collectPewsDewasa(string $noRawat, array $visit, string $idPasien, string $patientName, string $idDokter, string $encRef, callable $routeItem): void
+    {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT p.*, pg.no_ktp AS petugas_ktp
+                FROM pemantauan_pews_dewasa p
+                LEFT JOIN pegawai pg ON pg.nik = p.nip
+                WHERE p.no_rawat = ?
+                ORDER BY p.tanggal ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        $defs = [
+            'parameter_laju_respirasi'       => ['key' => 'rr',        'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['9279-1',  'Respiratory rate'],                        'kind' => 'string'],
+            'parameter_saturasi_oksigen'     => ['key' => 'spo2',      'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['59408-5', 'Oxygen saturation in Arterial blood by Pulse oximetry'], 'kind' => 'string'],
+            'parameter_suplemen_oksigen'     => ['key' => 'o2_sup',    'cat' => ['exam', 'Exam'],               'loinc' => ['3150-0',  'Inhaled oxygen concentration'],            'kind' => 'string'],
+            'parameter_temperatur'           => ['key' => 'temp',      'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8310-5',  'Body temperature'],                        'kind' => 'string'],
+            'parameter_tekanan_darah_sistolik' => ['key' => 'sbp',     'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8480-6',  'Systolic blood pressure'],                 'kind' => 'string'],
+            'parameter_frekuensi_jantung'    => ['key' => 'hr',        'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8867-4',  'Heart rate'],                              'kind' => 'string'],
+            'parameter_kesadaran'            => ['key' => 'avpu',      'cat' => ['exam', 'Exam'],               'loinc' => ['80288-4', 'Level of responsiveness'],                 'kind' => 'string'],
+            'skor_total'                     => ['key' => 'skor_total','cat' => ['survey', 'Survey'],           'loinc' => ['51848-0', 'Assessments'],                             'kind' => 'score'],
+            'gds'                            => ['key' => 'gds',       'cat' => ['exam', 'Exam'],               'loinc' => ['2339-0',  'Glucose [Mass/volume] in Blood'],        'kind' => 'qty', 'unit' => 'mg/dL', 'ucum' => 'mg/dL', 'min' => 10.0, 'max' => 1500.0],
+            'skor_nyeri'                     => ['key' => 'nyeri',     'cat' => ['survey', 'Survey'],           'loinc' => ['72514-3', 'Pain severity - 0-10 verbal numeric rating [Score]'], 'kind' => 'score'],
+            'urin_output'                    => ['key' => 'urin',      'cat' => ['exam', 'Exam'],               'loinc' => ['9192-6',  'Urine output'],                            'kind' => 'string'],
+        ];
+
+        foreach ($rows as $row) {
+            $dtStr = trim((string) ($row['tanggal'] ?? ''));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+            $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['petugas_ktp'] ?? '', $idDokter);
+            $this->emitMonitoringParams($noRawat, 'pews_dewasa', $dtStr, $iso, $idPasien, $patientName, $perfId, $encRef, $row, $defs, $routeItem);
+        }
+    }
+
+    private function collectPewsAnak(string $noRawat, array $visit, string $idPasien, string $patientName, string $idDokter, string $encRef, callable $routeItem): void
+    {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT p.*, pg.no_ktp AS petugas_ktp
+                FROM pemantauan_pews_anak p
+                LEFT JOIN pegawai pg ON pg.nik = p.nip
+                WHERE p.no_rawat = ?
+                ORDER BY p.tanggal ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        $defs = [
+            'parameter_perilaku'             => ['key' => 'perilaku',  'cat' => ['exam', 'Exam'],     'loinc' => ['80288-4', 'Level of responsiveness'], 'kind' => 'string'],
+            'parameter_crt_atau_warna_kulit' => ['key' => 'crt_kulit', 'cat' => ['exam', 'Exam'],     'loinc' => ['44963-7', 'Capillary refill [Time]'], 'kind' => 'string'],
+            'parameter_perespirasi'          => ['key' => 'resp',      'cat' => ['exam', 'Exam'],     'loinc' => ['9279-1',  'Respiratory rate'],        'kind' => 'string'],
+            'skor_total'                     => ['key' => 'skor_total','cat' => ['survey', 'Survey'], 'loinc' => ['51848-0', 'Assessments'],             'kind' => 'score'],
+        ];
+
+        foreach ($rows as $row) {
+            $dtStr = trim((string) ($row['tanggal'] ?? ''));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+            $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['petugas_ktp'] ?? '', $idDokter);
+            $this->emitMonitoringParams($noRawat, 'pews_anak', $dtStr, $iso, $idPasien, $patientName, $perfId, $encRef, $row, $defs, $routeItem);
+        }
+    }
+
+    private function collectMeowsObstetri(string $noRawat, array $visit, string $idPasien, string $patientName, string $idDokter, string $encRef, callable $routeItem): void
+    {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT m.*, pg.no_ktp AS petugas_ktp
+                FROM pemantauan_meows_obstetri m
+                LEFT JOIN pegawai pg ON pg.nik = m.nip
+                WHERE m.no_rawat = ?
+                ORDER BY m.tanggal ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        $defs = [
+            'parameter_pernapasan'             => ['key' => 'rr',        'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['9279-1',  'Respiratory rate'],        'kind' => 'string'],
+            'parameter_saturasi'               => ['key' => 'spo2',      'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['59408-5', 'Oxygen saturation'],       'kind' => 'string'],
+            'parameter_temperatur'             => ['key' => 'temp',      'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8310-5',  'Body temperature'],        'kind' => 'string'],
+            'parameter_tekanan_darah_sistole'  => ['key' => 'sbp',       'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8480-6',  'Systolic blood pressure'], 'kind' => 'string'],
+            'parameter_tekanan_darah_diastole' => ['key' => 'dbp',       'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8462-4',  'Diastolic blood pressure'],'kind' => 'string'],
+            'parameter_denyut_jantung'         => ['key' => 'hr',        'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8867-4',  'Heart rate'],              'kind' => 'string'],
+            'parameter_kesadaran'              => ['key' => 'kesadaran', 'cat' => ['exam', 'Exam'],               'loinc' => ['80288-4', 'Level of responsiveness'], 'kind' => 'string'],
+            'parameter_nyeri'                  => ['key' => 'nyeri',     'cat' => ['survey', 'Survey'],           'loinc' => ['72514-3', 'Pain severity'],           'kind' => 'string'],
+            'skor_total'                       => ['key' => 'skor_total','cat' => ['survey', 'Survey'],           'loinc' => ['51848-0', 'Assessments'],             'kind' => 'score'],
+        ];
+
+        foreach ($rows as $row) {
+            $dtStr = trim((string) ($row['tanggal'] ?? ''));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+            $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['petugas_ktp'] ?? '', $idDokter);
+            $this->emitMonitoringParams($noRawat, 'meows', $dtStr, $iso, $idPasien, $patientName, $perfId, $encRef, $row, $defs, $routeItem);
+        }
+    }
+
+    private function collectManajemenNyeri(string $noRawat, array $visit, string $idPasien, string $patientName, string $idDokter, string $encRef, callable $routeItem): void
+    {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT n.*, pg.no_ktp AS petugas_ktp
+                FROM pemantauan_manajemen_nyeri n
+                LEFT JOIN pegawai pg ON pg.nik = n.nip
+                WHERE n.no_rawat = ?
+                ORDER BY n.tanggal ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        $defs = [
+            'skor_nyeri'                => ['key' => 'skor_nyeri',  'cat' => ['survey', 'Survey'], 'loinc' => ['72514-3', 'Pain severity - 0-10 verbal numeric rating [Score]'], 'kind' => 'score'],
+            'skor_sedasi'               => ['key' => 'skor_sedasi', 'cat' => ['survey', 'Survey'], 'loinc' => ['51848-0', 'Assessments'], 'kind' => 'score'],
+            'intervensi_non_farmakologi'=> ['key' => 'intervensi',  'cat' => ['exam', 'Exam'],     'loinc' => ['51848-0', 'Assessments'], 'kind' => 'string'],
+        ];
+
+        foreach ($rows as $row) {
+            $dtStr = trim((string) ($row['tanggal'] ?? ''));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+            $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['petugas_ktp'] ?? '', $idDokter);
+            $this->emitMonitoringParams($noRawat, 'nyeri', $dtStr, $iso, $idPasien, $patientName, $perfId, $encRef, $row, $defs, $routeItem);
+        }
+    }
+
+    private function collectObservasiRanap(string $noRawat, array $visit, string $idPasien, string $patientName, string $idDokter, string $encRef, callable $routeItem): void
+    {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT o.*, pg.no_ktp AS petugas_ktp
+                FROM catatan_observasi_ranap o
+                LEFT JOIN pegawai pg ON pg.nik = o.nip
+                WHERE o.no_rawat = ?
+                ORDER BY o.tgl_perawatan ASC, o.jam_rawat ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        $defs = [
+            'gcs'  => ['key' => 'gcs',  'cat' => ['exam', 'Exam'],               'loinc' => ['9269-2',  'Glasgow coma score total'],                           'kind' => 'qty', 'unit' => '{score}', 'ucum' => '{score}', 'min' => 3.0, 'max' => 15.0],
+            'hr'   => ['key' => 'hr',   'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8867-4',  'Heart rate'],                                         'kind' => 'qty', 'unit' => 'beats/minute', 'ucum' => '/min', 'min' => 20.0, 'max' => 260.0],
+            'rr'   => ['key' => 'rr',   'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['9279-1',  'Respiratory rate'],                                   'kind' => 'qty', 'unit' => 'breaths/minute', 'ucum' => '/min', 'min' => 5.0, 'max' => 100.0],
+            'suhu' => ['key' => 'suhu', 'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['8310-5',  'Body temperature'],                                   'kind' => 'qty', 'unit' => 'Cel', 'ucum' => 'Cel', 'min' => 30.0, 'max' => 44.0],
+            'spo2' => ['key' => 'spo2', 'cat' => ['vital-signs', 'Vital Signs'], 'loinc' => ['59408-5', 'Oxygen saturation in Arterial blood by Pulse oximetry'], 'kind' => 'qty', 'unit' => '%', 'ucum' => '%', 'min' => 30.0, 'max' => 100.0],
+        ];
+
+        foreach ($rows as $row) {
+            $dtStr = trim(($row['tgl_perawatan'] ?? '') . ' ' . ($row['jam_rawat'] ?? '00:00:00'));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+            $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['petugas_ktp'] ?? '', $idDokter);
+            $this->emitMonitoringParams($noRawat, 'obs_ranap', $dtStr, $iso, $idPasien, $patientName, $perfId, $encRef, $row, $defs, $routeItem);
+
+            $tdRaw = trim((string) ($row['td'] ?? ''));
+            if (preg_match('/^(\d{2,3})\s*\/\s*(\d{2,3})$/', $tdRaw, $m)) {
+                $sys = PlaybookHelper::parsePositiveFloat($m[1], 40.0, 300.0);
+                $dia = PlaybookHelper::parsePositiveFloat($m[2], 20.0, 200.0);
+                if ($sys !== null) {
+                    $obsSys = PlaybookHelper::buildObservation(
+                        $idPasien, $patientName, $perfId, $encRef, 'vital-signs', 'Vital Signs',
+                        [['system' => 'http://loinc.org', 'code' => '8480-6', 'display' => 'Systolic blood pressure']],
+                        $iso, ['valueQuantity' => ['value' => $sys, 'unit' => 'mmHg', 'system' => 'http://unitsofmeasure.org', 'code' => 'mm[Hg]']]
+                    );
+                    PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|obs_ranap|{$dtStr}|td_sys", $obsSys);
+                }
+                if ($dia !== null) {
+                    $obsDia = PlaybookHelper::buildObservation(
+                        $idPasien, $patientName, $perfId, $encRef, 'vital-signs', 'Vital Signs',
+                        [['system' => 'http://loinc.org', 'code' => '8462-4', 'display' => 'Diastolic blood pressure']],
+                        $iso, ['valueQuantity' => ['value' => $dia, 'unit' => 'mmHg', 'system' => 'http://unitsofmeasure.org', 'code' => 'mm[Hg]']]
+                    );
+                    PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|obs_ranap|{$dtStr}|td_dia", $obsDia);
+                }
+            }
         }
     }
 }

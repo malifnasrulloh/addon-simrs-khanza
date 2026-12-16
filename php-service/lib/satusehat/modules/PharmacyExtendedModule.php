@@ -51,6 +51,8 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
 
         $this->collectRekonsiliasiObat($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
         $this->collectMedicationAdministration($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectPatientAlkes($noRawat, $visit, $idPasien, $patientName, $idDokter, $routeItem);
+        $this->collectPharmacyCounseling($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
     }
 
     private function collectRekonsiliasiObat(
@@ -362,5 +364,163 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
         $emitSurvey('total-obat-stok', 'Jumlah obat tersedia di akhir tahun', $sumStok, false);
 
         return $out;
+    }
+
+    private function collectPatientAlkes(
+        string $noRawat,
+        array $visit,
+        string $idPasien,
+        string $patientName,
+        string $idDokter,
+        callable $routeItem
+    ): void {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT dpo.tgl_perawatan, MAX(dpo.jam) AS jam, dpo.kode_brng, dpo.status,
+                       SUM(dpo.jml) AS total_jml, db.nama_brng, db.kode_sat,
+                       sma.alkes_code, sma.alkes_system, sma.alkes_display
+                FROM detail_pemberian_obat dpo
+                INNER JOIN satu_sehat_mapping_alkes sma ON sma.kode_brng = dpo.kode_brng
+                INNER JOIN databarang db ON db.kode_brng = dpo.kode_brng
+                WHERE dpo.no_rawat = ?
+                  AND dpo.jml > 0
+                  AND sma.alkes_code IS NOT NULL AND sma.alkes_code != ''
+                GROUP BY dpo.tgl_perawatan, dpo.kode_brng, dpo.status, db.nama_brng, db.kode_sat, sma.alkes_code, sma.alkes_system, sma.alkes_display
+                ORDER BY dpo.tgl_perawatan ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        foreach ($rows as $row) {
+            $kfaCode = trim((string) ($row['alkes_code'] ?? ''));
+            $kfaSystem = trim((string) ($row['alkes_system'] ?? '')) ?: 'http://sys-ids.kemkes.go.id/kfa';
+            $kfaDisplay = trim((string) ($row['alkes_display'] ?? $row['nama_brng']));
+            $namaBrng = trim((string) ($row['nama_brng'] ?? $kfaDisplay));
+            if ($kfaCode === '') {
+                continue;
+            }
+            $tgl = (string) ($row['tgl_perawatan'] ?? '');
+            $kodeBrng = (string) ($row['kode_brng'] ?? '');
+            $iso = PlaybookHelper::toUtcIso("{$tgl} " . ($row['jam'] ?? '08:00:00'), $visit['tgl_registrasi'] ?? null);
+
+            $devLocalKey = "{$noRawat}|device|{$tgl}|{$kodeBrng}";
+            $existingDevId = $this->stateStore->getModuleResourceId($this->moduleKey(), $devLocalKey, 'Device') ?? '';
+
+            $devPayload = [
+                'resourceType' => 'Device',
+                'status'       => 'active',
+                'deviceName'   => [[
+                    'name' => $namaBrng,
+                    'type' => 'user-friendly-name',
+                ]],
+                'type' => [
+                    'coding' => [[
+                        'system'  => $kfaSystem,
+                        'code'    => $kfaCode,
+                        'display' => $kfaDisplay,
+                    ]],
+                    'text' => $namaBrng,
+                ],
+            ];
+            if ($this->orgId !== '') {
+                $devPayload['identifier'] = [[
+                    'system' => "http://sys-ids.kemkes.go.id/device/{$this->orgId}",
+                    'value'  => "{$noRawat}|{$tgl}|{$kodeBrng}",
+                ]];
+                $devPayload['owner'] = ['reference' => "Organization/{$this->orgId}"];
+            }
+            PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Device', 'Device', $devLocalKey, $devPayload);
+
+            $devRef = $existingDevId !== '' ? "Device/{$existingDevId}" : "Device/ref:{$devLocalKey}";
+            $dusLocalKey = "{$noRawat}|deviceuse|{$tgl}|{$kodeBrng}";
+            $dusPayload = [
+                'resourceType' => 'DeviceUseStatement',
+                'status'       => 'completed',
+                'device'       => [
+                    'reference' => $devRef,
+                    'display'   => $kfaDisplay,
+                ],
+                'subject'      => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
+                'timingPeriod' => ['start' => $iso, 'end' => $iso],
+                'recordedOn'   => $iso,
+                'source'       => ['reference' => "Practitioner/{$idDokter}"],
+                'note'         => [[
+                    'text' => sprintf('%s %s %s (%s)', $namaBrng, (float) $row['total_jml'], $row['kode_sat'] ?? 'unit', $row['status'] ?? 'Ranap'),
+                ]],
+            ];
+            if ($this->orgId !== '') {
+                $dusPayload['identifier'] = [[
+                    'system' => "http://sys-ids.kemkes.go.id/deviceusestatement/{$this->orgId}",
+                    'value'  => "{$noRawat}|{$tgl}|{$kodeBrng}",
+                ]];
+            }
+            PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'DeviceUseStatement', 'DeviceUseStatement', $dusLocalKey, $dusPayload);
+        }
+    }
+
+    private function collectPharmacyCounseling(
+        string $noRawat,
+        array $visit,
+        string $idPasien,
+        string $patientName,
+        string $idDokter,
+        string $encRef,
+        callable $routeItem
+    ): void {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT k.*, pg.no_ktp AS petugas_ktp
+                FROM konseling_farmasi k
+                LEFT JOIN pegawai pg ON pg.nik = k.nip
+                WHERE k.no_rawat = ?
+                ORDER BY k.tanggal ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        foreach ($rows as $row) {
+            $dtStr = trim((string) ($row['tanggal'] ?? ''));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+            $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['petugas_ktp'] ?? '', $idDokter);
+            $noteParts = array_filter([
+                ($d = PlaybookHelper::cleanText($row['diagnosa'] ?? null)) ? "Diagnosa: {$d}" : null,
+                ($o = PlaybookHelper::cleanText($row['obat_pemakaian'] ?? null)) ? "Obat: {$o}" : null,
+                ($k = PlaybookHelper::cleanText($row['keluhan'] ?? null)) ? "Keluhan: {$k}" : null,
+                ($t = PlaybookHelper::cleanText($row['tindak_lanjut'] ?? null)) ? "Tindak lanjut: {$t}" : null,
+            ]);
+            $proc = [
+                'resourceType' => 'Procedure',
+                'status'       => 'completed',
+                'category'     => [
+                    'coding' => [[
+                        'system'  => 'http://snomed.info/sct',
+                        'code'    => '409073007',
+                        'display' => 'Education',
+                    ]],
+                ],
+                'code' => [
+                    'coding' => [[
+                        'system'  => 'http://snomed.info/sct',
+                        'code'    => '171014001',
+                        'display' => 'Medical counseling',
+                    ]],
+                    'text' => 'Konseling Farmasi Penggunaan Obat',
+                ],
+                'subject'         => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
+                'encounter'       => ['reference' => $encRef],
+                'performedPeriod' => ['start' => $iso, 'end' => $iso],
+                'performer'       => [['actor' => ['reference' => "Practitioner/{$perfId}"]]],
+            ];
+            if ($noteParts !== []) {
+                $proc['note'] = [['text' => substr(implode(' | ', $noteParts), 0, 500)]];
+            }
+            PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Procedure', 'Procedure', "{$noRawat}|konseling_farmasi|{$dtStr}", $proc);
+        }
     }
 }

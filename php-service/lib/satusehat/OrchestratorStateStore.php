@@ -24,12 +24,38 @@ class OrchestratorStateStore
         'duplicate_remote',
     ];
 
-    private \PDO $sqlite;
+    public const RESOURCE_TABLE_MAP = [
+        'Consent'                  => 'satu_sehat_consent',
+        'Device'                   => 'satu_sehat_device',
+        'DeviceUseStatement'       => 'satu_sehat_deviceusestatement',
+        'MedicationAdministration' => 'satu_sehat_medicationadministration',
+        'MedicationStatement'      => 'satu_sehat_medicationstatement_playbook',
+        'Observation'              => 'satu_sehat_observation_playbook',
+        'RiskAssessment'           => 'satu_sehat_riskassessment',
+        'Goal'                     => 'satu_sehat_goal',
+        'Procedure'                => 'satu_sehat_procedure_playbook',
+        'ServiceRequest'           => 'satu_sehat_servicerequest_playbook',
+        'Composition'              => 'satu_sehat_composition_playbook',
+        'RelatedPerson'            => 'satu_sehat_relatedperson',
+    ];
 
-    public function __construct(\PDO $sqlite)
+    private \PDO $sqlite;
+    private ?\PDO $mysql;
+
+    public function __construct(\PDO $sqlite, ?\PDO $mysql = null)
     {
         $this->sqlite = $sqlite;
+        $this->mysql = $mysql;
         $this->initSchema();
+    }
+
+    public static function extractNoRawat(string $localKey): string
+    {
+        if (preg_match('#^(\d{4}/\d{2}/\d{2}/\d+)#', trim($localKey), $m)) {
+            return $m[1];
+        }
+        $parts = explode('|', $localKey, 2);
+        return strlen($parts[0]) <= 25 ? $parts[0] : '';
     }
 
     private function initSchema(): void
@@ -181,14 +207,35 @@ class OrchestratorStateStore
         return $val === false ? null : (string) $val;
     }
 
-    public function getModuleResourceId(string $moduleKey, string $localKey): ?string
+    public function getModuleResourceId(string $moduleKey, string $localKey, ?string $resourceType = null): ?string
     {
         $stmt = $this->sqlite->prepare(
             "SELECT satusehat_id FROM playbook_resource_ids WHERE module_key = ? AND local_key = ? LIMIT 1"
         );
         $stmt->execute([$moduleKey, $localKey]);
         $val = $stmt->fetchColumn();
-        return ($val === false || $val === null || $val === '') ? null : (string) $val;
+        if ($val !== false && $val !== null && $val !== '') {
+            return (string) $val;
+        }
+
+        if ($resourceType !== null && $this->mysql !== null && isset(self::RESOURCE_TABLE_MAP[$resourceType])) {
+            $table = self::RESOURCE_TABLE_MAP[$resourceType];
+            try {
+                $stMy = $this->mysql->prepare(
+                    "SELECT satusehat_id FROM {$table} WHERE module_key = ? AND local_key = ? LIMIT 1"
+                );
+                $stMy->execute([$moduleKey, $localKey]);
+                $myVal = $stMy->fetchColumn();
+                if ($myVal !== false && $myVal !== null && $myVal !== '') {
+                    $cleanId = trim((string) $myVal);
+                    $this->saveSqliteModuleResourceId($moduleKey, $localKey, $resourceType, $cleanId);
+                    return $cleanId;
+                }
+            } catch (\Throwable $e) {
+                // Keep non-fatal fallback if MySQL table not yet migrated in a unit test
+            }
+        }
+        return null;
     }
 
     public function saveModuleResourceId(
@@ -197,9 +244,46 @@ class OrchestratorStateStore
         string $resourceType,
         string $satusehatId
     ): void {
-        if (trim($satusehatId) === '') {
+        $cleanId = trim($satusehatId);
+        if ($cleanId === '') {
             return;
         }
+        $this->saveSqliteModuleResourceId($moduleKey, $localKey, $resourceType, $cleanId);
+
+        if ($this->mysql !== null && isset(self::RESOURCE_TABLE_MAP[$resourceType])) {
+            $table = self::RESOURCE_TABLE_MAP[$resourceType];
+            $noRawat = self::extractNoRawat($localKey);
+            try {
+                $driver = $this->mysql->getAttribute(\PDO::ATTR_DRIVER_NAME);
+                if ($driver === 'sqlite') {
+                    $sql = "INSERT INTO {$table} (module_key, local_key, no_rawat, satusehat_id, updated_at)
+                            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                            ON CONFLICT(module_key, local_key) DO UPDATE SET
+                              no_rawat     = excluded.no_rawat,
+                              satusehat_id = excluded.satusehat_id,
+                              updated_at   = CURRENT_TIMESTAMP";
+                    $this->mysql->prepare($sql)->execute([$moduleKey, $localKey, $noRawat, $cleanId]);
+                } else {
+                    $sql = "INSERT INTO {$table} (module_key, local_key, no_rawat, satusehat_id, updated_at)
+                            VALUES (?, ?, ?, ?, NOW())
+                            ON DUPLICATE KEY UPDATE
+                              no_rawat     = VALUES(no_rawat),
+                              satusehat_id = VALUES(satusehat_id),
+                              updated_at   = NOW()";
+                    $this->mysql->prepare($sql)->execute([$moduleKey, $localKey, $noRawat, $cleanId]);
+                }
+            } catch (\Throwable $e) {
+                // Do not crash orchestration if a target table has not been provisioned yet
+            }
+        }
+    }
+
+    private function saveSqliteModuleResourceId(
+        string $moduleKey,
+        string $localKey,
+        string $resourceType,
+        string $cleanId
+    ): void {
         $stmt = $this->sqlite->prepare(
             "INSERT INTO playbook_resource_ids (module_key, local_key, resource_type, satusehat_id, updated_at)
              VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -208,7 +292,7 @@ class OrchestratorStateStore
                satusehat_id  = excluded.satusehat_id,
                updated_at    = CURRENT_TIMESTAMP"
         );
-        $stmt->execute([$moduleKey, $localKey, $resourceType, trim($satusehatId)]);
+        $stmt->execute([$moduleKey, $localKey, $resourceType, $cleanId]);
     }
 
     public function checkpointWal(): void

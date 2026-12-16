@@ -105,6 +105,7 @@ require_once BASE_DIR . '/lib/satusehat/modules/SpecialistAndHaisModule.php';
 require_once BASE_DIR . '/lib/satusehat/modules/ClinicalConsentModule.php';
 require_once BASE_DIR . '/lib/satusehat/modules/PerioperativeAndMonitoringModule.php';
 require_once BASE_DIR . '/lib/satusehat/modules/SpecialistAssessmentsModule.php';
+require_once BASE_DIR . '/lib/satusehat/modules/InpatientFlowModule.php';
 require_once BASE_DIR . '/lib/satusehat/modules/ClaimBpjsModule.php';
 
 try {
@@ -129,7 +130,7 @@ try {
     exit(1);
 }
 
-$stateStore = new OrchestratorStateStore($db->getSqlite());
+$stateStore = new OrchestratorStateStore($db->getSqlite(), $db->getMysql());
 $bundleBuilder = new VisitBundleBuilder();
 
 // Graceful shutdown handling for systemd SIGTERM/SIGINT
@@ -186,6 +187,7 @@ while (!$shouldStop) {
             new SpecialistAndHaisModule($db->getMysql(), $db, $stateStore),
             new PerioperativeAndMonitoringModule($db->getMysql(), $db, $config, $stateStore),
             new SpecialistAssessmentsModule($db->getMysql(), $db, $stateStore),
+            new InpatientFlowModule($db->getMysql(), $db, $stateStore, $config->orgId),
         ];
         if ($config->consentModuleEnabled) {
             $modules[] = new ClinicalConsentModule($db->getMysql(), $config, $stateStore);
@@ -196,7 +198,7 @@ while (!$shouldStop) {
     }
 
     $adapter    = new VisitResourceAdapter($db->getMysql(), $db, $config, $log, $stateStore, $modules);
-    $txExecutor = new BundleTransactionExecutor($client, $db->getMysql(), $stateStore, $log, $config->orgId);
+    $txExecutor = new BundleTransactionExecutor($client, $db->getMysql(), $stateStore, $log, $config->orgId, $config->txChunkSize);
     $p2Batch    = new Phase2BatchDispatcher($client, $stateStore, $log, $config->bundleBatchSize);
 
     $passStart = microtime(true);

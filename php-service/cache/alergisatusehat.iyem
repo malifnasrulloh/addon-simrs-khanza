@@ -1,548 +1,20 @@
 {
     "alergi": [
         {
-            "keyword": "roti",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "89811004",
-            "coding_display": "Gluten",
-            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
-        },
-        {
-            "keyword": "gandum",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "89811004",
-            "coding_display": "Gluten",
-            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
-        },
-        {
-            "keyword": "gluten",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "89811004",
-            "coding_display": "Gluten",
-            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
-        },
-        {
-            "keyword": "tepung",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "89811004",
-            "coding_display": "Gluten",
-            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
-        },
-        {
-            "keyword": "sereal",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "89811004",
-            "coding_display": "Gluten",
-            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
-        },
-        {
-            "keyword": "kacang tanah",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406455002",
-            "coding_display": "Peanut",
-            "text": "Alergi kacang tanah dan olahannya"
-        },
-        {
-            "keyword": "selai kacang",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406455002",
-            "coding_display": "Peanut",
-            "text": "Alergi kacang tanah dan olahannya"
-        },
-        {
-            "keyword": "groundnut",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406455002",
-            "coding_display": "Peanut",
-            "text": "Alergi kacang tanah dan olahannya"
-        },
-        {
-            "keyword": "peanut",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406455002",
-            "coding_display": "Peanut",
-            "text": "Alergi kacang tanah dan olahannya"
-        },
-        {
-            "keyword": "almond",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "735029006",
-            "coding_display": "Tree nut",
-            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
-        },
-        {
-            "keyword": "kenari",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "735029006",
-            "coding_display": "Tree nut",
-            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
-        },
-        {
-            "keyword": "mede",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "735029006",
-            "coding_display": "Tree nut",
-            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
-        },
-        {
-            "keyword": "pistachio",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "735029006",
-            "coding_display": "Tree nut",
-            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
-        },
-        {
-            "keyword": "hazelnut",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "735029006",
-            "coding_display": "Tree nut",
-            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
-        },
-        {
-            "keyword": "kacang pohon",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "735029006",
-            "coding_display": "Tree nut",
-            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
-        },
-        {
-            "keyword": "walnut",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "735029006",
-            "coding_display": "Tree nut",
-            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
-        },
-        {
-            "keyword": "susu",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227183005",
-            "coding_display": "Milk protein",
-            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
-        },
-        {
-            "keyword": "keju",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227183005",
-            "coding_display": "Milk protein",
-            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
-        },
-        {
-            "keyword": "yogurt",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227183005",
-            "coding_display": "Milk protein",
-            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
-        },
-        {
-            "keyword": "mentega",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227183005",
-            "coding_display": "Milk protein",
-            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
-        },
-        {
-            "keyword": "laktosa",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227183005",
-            "coding_display": "Milk protein",
-            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
-        },
-        {
-            "keyword": "dairy",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227183005",
-            "coding_display": "Milk protein",
-            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
-        },
-        {
-            "keyword": "telur",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "102263004",
-            "coding_display": "Eggs",
-            "text": "Alergi telur ayam dan olahannya"
-        },
-        {
-            "keyword": "putih telur",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "102263004",
-            "coding_display": "Eggs",
-            "text": "Alergi telur ayam dan olahannya"
-        },
-        {
-            "keyword": "kuning telur",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "102263004",
-            "coding_display": "Eggs",
-            "text": "Alergi telur ayam dan olahannya"
-        },
-        {
-            "keyword": "egg",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "102263004",
-            "coding_display": "Eggs",
-            "text": "Alergi telur ayam dan olahannya"
-        },
-        {
-            "keyword": "udang",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "44027008",
-            "coding_display": "Seafood",
-            "text": "Alergi makanan laut (kerang, udang, kepiting, lobster)"
-        },
-        {
-            "keyword": "kerang",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "44027008",
-            "coding_display": "Seafood",
-            "text": "Alergi makanan laut (kerang, udang, kepiting, lobster)"
-        },
-        {
-            "keyword": "kepiting",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "44027008",
-            "coding_display": "Seafood",
-            "text": "Alergi makanan laut (kerang, udang, kepiting, lobster)"
-        },
-        {
-            "keyword": "lobster",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "44027008",
-            "coding_display": "Seafood",
-            "text": "Alergi makanan laut (kerang, udang, kepiting, lobster)"
-        },
-        {
-            "keyword": "cumi",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "44027008",
-            "coding_display": "Seafood",
-            "text": "Alergi makanan laut (kerang, udang, kepiting, lobster)"
-        },
-        {
-            "keyword": "seafood",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "44027008",
-            "coding_display": "Seafood",
-            "text": "Alergi makanan laut (kerang, udang, kepiting, lobster)"
-        },
-        {
-            "keyword": "hasil laut",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "44027008",
-            "coding_display": "Seafood",
-            "text": "Alergi makanan laut (kerang, udang, kepiting, lobster)"
-        },
-        {
-            "keyword": "ikan",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227037002",
-            "coding_display": "Fish",
-            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
-        },
-        {
-            "keyword": "salmon",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227037002",
-            "coding_display": "Fish",
-            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
-        },
-        {
-            "keyword": "tuna",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227037002",
-            "coding_display": "Fish",
-            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
-        },
-        {
-            "keyword": "lele",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227037002",
-            "coding_display": "Fish",
-            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
-        },
-        {
-            "keyword": "mujair",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227037002",
-            "coding_display": "Fish",
-            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
-        },
-        {
-            "keyword": "bandeng",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227037002",
-            "coding_display": "Fish",
-            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
-        },
-        {
-            "keyword": "cakalang",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "227037002",
-            "coding_display": "Fish",
-            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
-        },
-        {
-            "keyword": "kedelai",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256349002",
-            "coding_display": "Soya bean",
-            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
-        },
-        {
-            "keyword": "tahu",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256349002",
-            "coding_display": "Soya bean",
-            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
-        },
-        {
-            "keyword": "tempe",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256349002",
-            "coding_display": "Soya bean",
-            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
-        },
-        {
-            "keyword": "susu kedelai",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256349002",
-            "coding_display": "Soya bean",
-            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
-        },
-        {
-            "keyword": "tofu",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256349002",
-            "coding_display": "Soya bean",
-            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
-        },
-        {
-            "keyword": "soy",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256349002",
-            "coding_display": "Soya bean",
-            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
-        },
-        {
-            "keyword": "wijen",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "57126000",
-            "coding_display": "Sesame seed",
-            "text": "Alergi biji wijen, minyak wijen, dan tahini"
-        },
-        {
-            "keyword": "biji wijen",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "57126000",
-            "coding_display": "Sesame seed",
-            "text": "Alergi biji wijen, minyak wijen, dan tahini"
-        },
-        {
-            "keyword": "minyak wijen",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "57126000",
-            "coding_display": "Sesame seed",
-            "text": "Alergi biji wijen, minyak wijen, dan tahini"
-        },
-        {
-            "keyword": "tahini",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "57126000",
-            "coding_display": "Sesame seed",
-            "text": "Alergi biji wijen, minyak wijen, dan tahini"
-        },
-        {
-            "keyword": "sesame",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "57126000",
-            "coding_display": "Sesame seed",
-            "text": "Alergi biji wijen, minyak wijen, dan tahini"
-        },
-        {
-            "keyword": "terigu",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "412071004",
-            "coding_display": "Wheat",
-            "text": "Alergi gandum dan produk berbahan tepung terigu"
-        },
-        {
-            "keyword": "wheat",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "412071004",
-            "coding_display": "Wheat",
-            "text": "Alergi gandum dan produk berbahan tepung terigu"
-        },
-        {
-            "keyword": "pasta",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "412071004",
-            "coding_display": "Wheat",
-            "text": "Alergi gandum dan produk berbahan tepung terigu"
-        },
-        {
-            "keyword": "mie",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "412071004",
-            "coding_display": "Wheat",
-            "text": "Alergi gandum dan produk berbahan tepung terigu"
-        },
-        {
-            "keyword": "biskuit",
-            "category": "food",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "412071004",
-            "coding_display": "Wheat",
-            "text": "Alergi gandum dan produk berbahan tepung terigu"
-        },
-        {
-            "keyword": "amoksisilin",
+            "keyword": "acetaminophen",
             "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "372687004",
-            "coding_display": "Amoxicillin",
-            "text": "Alergi amoksisilin golongan antibiotik penisilin"
+            "coding_code": "387517004",
+            "coding_display": "Acetaminophen",
+            "text": "Alergi acetaminophen"
         },
         {
-            "keyword": "amoxicillin",
-            "category": "medication",
+            "keyword": "additif",
+            "category": "other",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "372687004",
-            "coding_display": "Amoxicillin",
-            "text": "Alergi amoksisilin golongan antibiotik penisilin"
-        },
-        {
-            "keyword": "ampisilin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372687004",
-            "coding_display": "Amoxicillin",
-            "text": "Alergi amoksisilin golongan antibiotik penisilin"
-        },
-        {
-            "keyword": "penisilin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "764146007",
-            "coding_display": "Penicillin",
-            "text": "Alergi penisilin dan seluruh turunan golongannya"
-        },
-        {
-            "keyword": "penicillin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "764146007",
-            "coding_display": "Penicillin",
-            "text": "Alergi penisilin dan seluruh turunan golongannya"
-        },
-        {
-            "keyword": "sefalosporin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372687004",
-            "coding_display": "Cephalosporin",
-            "text": "Alergi sefalosporin (cefixime, cefadroxil, ceftriaxone)"
-        },
-        {
-            "keyword": "cefixime",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372687004",
-            "coding_display": "Cephalosporin",
-            "text": "Alergi sefalosporin (cefixime, cefadroxil, ceftriaxone)"
-        },
-        {
-            "keyword": "cefadroxil",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372687004",
-            "coding_display": "Cephalosporin",
-            "text": "Alergi sefalosporin (cefixime, cefadroxil, ceftriaxone)"
-        },
-        {
-            "keyword": "ceftriaxone",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372687004",
-            "coding_display": "Cephalosporin",
-            "text": "Alergi sefalosporin (cefixime, cefadroxil, ceftriaxone)"
-        },
-        {
-            "keyword": "cefuroxime",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372687004",
-            "coding_display": "Cephalosporin",
-            "text": "Alergi sefalosporin (cefixime, cefadroxil, ceftriaxone)"
-        },
-        {
-            "keyword": "ibuprofen",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387207008",
-            "coding_display": "Ibuprofen",
-            "text": "Alergi ibuprofen dan golongan NSAID"
-        },
-        {
-            "keyword": "brufen",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387207008",
-            "coding_display": "Ibuprofen",
-            "text": "Alergi ibuprofen dan golongan NSAID"
+            "coding_code": "256440009",
+            "coding_display": "Food preservative",
+            "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
         },
         {
             "keyword": "advil",
@@ -553,468 +25,28 @@
             "text": "Alergi ibuprofen dan golongan NSAID"
         },
         {
-            "keyword": "NSAID",
+            "keyword": "allopurinol",
             "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "387207008",
-            "coding_display": "Ibuprofen",
-            "text": "Alergi ibuprofen dan golongan NSAID"
+            "coding_code": "387135004",
+            "coding_display": "Allopurinol",
+            "text": "Alergi allopurinol"
         },
         {
-            "keyword": "anti nyeri",
+            "keyword": "almond",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735029006",
+            "coding_display": "Tree nut",
+            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
+        },
+        {
+            "keyword": "alopurinol",
             "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "387207008",
-            "coding_display": "Ibuprofen",
-            "text": "Alergi ibuprofen dan golongan NSAID"
-        },
-        {
-            "keyword": "aspirin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387458008",
-            "coding_display": "Aspirin",
-            "text": "Alergi aspirin / asetosal dan turunan salisilat"
-        },
-        {
-            "keyword": "asetosal",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387458008",
-            "coding_display": "Aspirin",
-            "text": "Alergi aspirin / asetosal dan turunan salisilat"
-        },
-        {
-            "keyword": "salisilat",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387458008",
-            "coding_display": "Aspirin",
-            "text": "Alergi aspirin / asetosal dan turunan salisilat"
-        },
-        {
-            "keyword": "sulfonamida",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "363528007",
-            "coding_display": "Sulfonamide",
-            "text": "Alergi sulfonamida (kotrimoksazol, sulfametoksazol)"
-        },
-        {
-            "keyword": "kotrimoksazol",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "363528007",
-            "coding_display": "Sulfonamide",
-            "text": "Alergi sulfonamida (kotrimoksazol, sulfametoksazol)"
-        },
-        {
-            "keyword": "sulfametoksazol",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "363528007",
-            "coding_display": "Sulfonamide",
-            "text": "Alergi sulfonamida (kotrimoksazol, sulfametoksazol)"
-        },
-        {
-            "keyword": "bactrim",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "363528007",
-            "coding_display": "Sulfonamide",
-            "text": "Alergi sulfonamida (kotrimoksazol, sulfametoksazol)"
-        },
-        {
-            "keyword": "kodein",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372691009",
-            "coding_display": "Codeine",
-            "text": "Alergi kodein dan golongan opioid"
-        },
-        {
-            "keyword": "codeine",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372691009",
-            "coding_display": "Codeine",
-            "text": "Alergi kodein dan golongan opioid"
-        },
-        {
-            "keyword": "opioid",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372691009",
-            "coding_display": "Codeine",
-            "text": "Alergi kodein dan golongan opioid"
-        },
-        {
-            "keyword": "morfin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372691009",
-            "coding_display": "Codeine",
-            "text": "Alergi kodein dan golongan opioid"
-        },
-        {
-            "keyword": "tramadol",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372691009",
-            "coding_display": "Codeine",
-            "text": "Alergi kodein dan golongan opioid"
-        },
-        {
-            "keyword": "warfarin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372756006",
-            "coding_display": "Warfarin",
-            "text": "Reaksi alergi terhadap warfarin (antikoagulan oral)"
-        },
-        {
-            "keyword": "simarc",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372756006",
-            "coding_display": "Warfarin",
-            "text": "Reaksi alergi terhadap warfarin (antikoagulan oral)"
-        },
-        {
-            "keyword": "antikoagulan",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372756006",
-            "coding_display": "Warfarin",
-            "text": "Reaksi alergi terhadap warfarin (antikoagulan oral)"
-        },
-        {
-            "keyword": "pengencer darah",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372756006",
-            "coding_display": "Warfarin",
-            "text": "Reaksi alergi terhadap warfarin (antikoagulan oral)"
-        },
-        {
-            "keyword": "metformin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387467008",
-            "coding_display": "Metformin",
-            "text": "Intoleransi atau alergi metformin (obat diabetes oral)"
-        },
-        {
-            "keyword": "glucophage",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387467008",
-            "coding_display": "Metformin",
-            "text": "Intoleransi atau alergi metformin (obat diabetes oral)"
-        },
-        {
-            "keyword": "antidiabetik",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387467008",
-            "coding_display": "Metformin",
-            "text": "Intoleransi atau alergi metformin (obat diabetes oral)"
-        },
-        {
-            "keyword": "karbamazepin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372894003",
-            "coding_display": "Carbamazepine",
-            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
-        },
-        {
-            "keyword": "carbamazepine",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372894003",
-            "coding_display": "Carbamazepine",
-            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
-        },
-        {
-            "keyword": "tegretol",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372894003",
-            "coding_display": "Carbamazepine",
-            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
-        },
-        {
-            "keyword": "epilepsi",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372894003",
-            "coding_display": "Carbamazepine",
-            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
-        },
-        {
-            "keyword": "kejang",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372894003",
-            "coding_display": "Carbamazepine",
-            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
-        },
-        {
-            "keyword": "kloramfenikol",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387105006",
-            "coding_display": "Chloramphenicol",
-            "text": "Alergi kloramfenikol (antibiotik spektrum luas)"
-        },
-        {
-            "keyword": "chloramphenicol",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387105006",
-            "coding_display": "Chloramphenicol",
-            "text": "Alergi kloramfenikol (antibiotik spektrum luas)"
-        },
-        {
-            "keyword": "tetes mata",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "387105006",
-            "coding_display": "Chloramphenicol",
-            "text": "Alergi kloramfenikol (antibiotik spektrum luas)"
-        },
-        {
-            "keyword": "tetrasiklin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372840008",
-            "coding_display": "Tetracycline",
-            "text": "Alergi tetrasiklin (antibiotik doksisiklin, minosiklin)"
-        },
-        {
-            "keyword": "tetracycline",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372840008",
-            "coding_display": "Tetracycline",
-            "text": "Alergi tetrasiklin (antibiotik doksisiklin, minosiklin)"
-        },
-        {
-            "keyword": "doksisiklin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372840008",
-            "coding_display": "Tetracycline",
-            "text": "Alergi tetrasiklin (antibiotik doksisiklin, minosiklin)"
-        },
-        {
-            "keyword": "minosiklin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372840008",
-            "coding_display": "Tetracycline",
-            "text": "Alergi tetrasiklin (antibiotik doksisiklin, minosiklin)"
-        },
-        {
-            "keyword": "vibramycin",
-            "category": "medication",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "372840008",
-            "coding_display": "Tetracycline",
-            "text": "Alergi tetrasiklin (antibiotik doksisiklin, minosiklin)"
-        },
-        {
-            "keyword": "serbuk sari",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256259004",
-            "coding_display": "Pollen",
-            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
-        },
-        {
-            "keyword": "pollen",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256259004",
-            "coding_display": "Pollen",
-            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
-        },
-        {
-            "keyword": "rinitis",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256259004",
-            "coding_display": "Pollen",
-            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
-        },
-        {
-            "keyword": "bersin",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256259004",
-            "coding_display": "Pollen",
-            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
-        },
-        {
-            "keyword": "pollinosis",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256259004",
-            "coding_display": "Pollen",
-            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
-        },
-        {
-            "keyword": "tungau",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84163006",
-            "coding_display": "House dust mite",
-            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
-        },
-        {
-            "keyword": "debu",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84163006",
-            "coding_display": "House dust mite",
-            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
-        },
-        {
-            "keyword": "debu rumah",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84163006",
-            "coding_display": "House dust mite",
-            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
-        },
-        {
-            "keyword": "dust mite",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84163006",
-            "coding_display": "House dust mite",
-            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
-        },
-        {
-            "keyword": "kasur",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84163006",
-            "coding_display": "House dust mite",
-            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
-        },
-        {
-            "keyword": "bantal",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84163006",
-            "coding_display": "House dust mite",
-            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
-        },
-        {
-            "keyword": "kucing",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "260152009",
-            "coding_display": "Cat dander",
-            "text": "Alergi bulu dan protein kucing (Fel d 1)"
-        },
-        {
-            "keyword": "bulu kucing",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "260152009",
-            "coding_display": "Cat dander",
-            "text": "Alergi bulu dan protein kucing (Fel d 1)"
-        },
-        {
-            "keyword": "cat dander",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "260152009",
-            "coding_display": "Cat dander",
-            "text": "Alergi bulu dan protein kucing (Fel d 1)"
-        },
-        {
-            "keyword": "anjing",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256440009",
-            "coding_display": "Dog dander",
-            "text": "Alergi bulu dan protein anjing (Can f 1, Can f 2)"
-        },
-        {
-            "keyword": "bulu anjing",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256440009",
-            "coding_display": "Dog dander",
-            "text": "Alergi bulu dan protein anjing (Can f 1, Can f 2)"
-        },
-        {
-            "keyword": "dog dander",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256440009",
-            "coding_display": "Dog dander",
-            "text": "Alergi bulu dan protein anjing (Can f 1, Can f 2)"
-        },
-        {
-            "keyword": "kecoak",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84333007",
-            "coding_display": "Cockroach",
-            "text": "Alergi kecoak (Blo t 5, Per a 1)"
-        },
-        {
-            "keyword": "lipas",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84333007",
-            "coding_display": "Cockroach",
-            "text": "Alergi kecoak (Blo t 5, Per a 1)"
-        },
-        {
-            "keyword": "cockroach",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "84333007",
-            "coding_display": "Cockroach",
-            "text": "Alergi kecoak (Blo t 5, Per a 1)"
-        },
-        {
-            "keyword": "jamur",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "419474003",
-            "coding_display": "Allergy to mold",
-            "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
-        },
-        {
-            "keyword": "kapang",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "419474003",
-            "coding_display": "Allergy to mold",
-            "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
-        },
-        {
-            "keyword": "mold",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "419474003",
-            "coding_display": "Allergy to mold",
-            "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
-        },
-        {
-            "keyword": "aspergillus",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "419474003",
-            "coding_display": "Allergy to mold",
-            "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
+            "coding_code": "387135004",
+            "coding_display": "Allopurinol",
+            "text": "Alergi alopurinol"
         },
         {
             "keyword": "alternaria",
@@ -1025,60 +57,540 @@
             "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
         },
         {
-            "keyword": "lateks",
-            "category": "environment",
+            "keyword": "ambroksol",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256245006",
-            "coding_display": "Latex",
-            "text": "Alergi lateks / karet alam (sarung tangan, balon, kateter)"
+            "coding_code": "698024002",
+            "coding_display": "Ambroxol",
+            "text": "Alergi ambroksol"
         },
         {
-            "keyword": "karet",
-            "category": "environment",
+            "keyword": "ambroxol",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256245006",
-            "coding_display": "Latex",
-            "text": "Alergi lateks / karet alam (sarung tangan, balon, kateter)"
+            "coding_code": "698024002",
+            "coding_display": "Ambroxol",
+            "text": "Alergi ambroxol"
         },
         {
-            "keyword": "latex",
-            "category": "environment",
+            "keyword": "amikacin",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256245006",
-            "coding_display": "Latex",
-            "text": "Alergi lateks / karet alam (sarung tangan, balon, kateter)"
+            "coding_code": "387266001",
+            "coding_display": "Amikacin",
+            "text": "Alergi amikacin"
         },
         {
-            "keyword": "sarung tangan",
-            "category": "environment",
+            "keyword": "amikasin",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256245006",
-            "coding_display": "Latex",
-            "text": "Alergi lateks / karet alam (sarung tangan, balon, kateter)"
+            "coding_code": "387266001",
+            "coding_display": "Amikacin",
+            "text": "Alergi amikasin"
         },
         {
-            "keyword": "lebah",
-            "category": "environment",
+            "keyword": "amlodipin",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "9104001",
-            "coding_display": "Bee venom protein",
-            "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
+            "coding_code": "386864001",
+            "coding_display": "Amlodipine",
+            "text": "Alergi amlodipin"
         },
         {
-            "keyword": "tawon",
-            "category": "environment",
+            "keyword": "amlodipin, ikan klotok, terasi",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "9104001",
-            "coding_display": "Bee venom protein",
-            "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
+            "coding_code": "386864001",
+            "coding_display": "Amlodipine",
+            "text": "Alergi amlodipin, ikan klotok, terasi"
         },
         {
-            "keyword": "sengatan",
+            "keyword": "amlodipine",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "386864001",
+            "coding_display": "Amlodipine",
+            "text": "Alergi amlodipine"
+        },
+        {
+            "keyword": "amoksilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoksilin"
+        },
+        {
+            "keyword": "amoksisilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoksisilin"
+        },
+        {
+            "keyword": "amoksisilin dan obat akhiran -lin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoksisilin dan obat akhiran -lin"
+        },
+        {
+            "keyword": "amox",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amox"
+        },
+        {
+            "keyword": "amoxcicillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxcicillin"
+        },
+        {
+            "keyword": "amoxcilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxcilin"
+        },
+        {
+            "keyword": "amoxcillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxcillin"
+        },
+        {
+            "keyword": "amoxicil",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxicil"
+        },
+        {
+            "keyword": "amoxicil, ampicilin, supertetra",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxicil, ampicilin, supertetra"
+        },
+        {
+            "keyword": "amoxicilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxicilin"
+        },
+        {
+            "keyword": "amoxicilin , ayam, telur",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxicilin , ayam, telur"
+        },
+        {
+            "keyword": "amoxicilin, allopurinol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxicilin, allopurinol"
+        },
+        {
+            "keyword": "amoxicillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxicillin"
+        },
+        {
+            "keyword": "amoxicllin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxicllin"
+        },
+        {
+            "keyword": "amoxilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxilin"
+        },
+        {
+            "keyword": "amoxillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi amoxillin"
+        },
+        {
+            "keyword": "ampicilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387170002",
+            "coding_display": "Ampicillin",
+            "text": "Alergi ampicilin"
+        },
+        {
+            "keyword": "ampicillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387170002",
+            "coding_display": "Ampicillin",
+            "text": "Alergi ampicillin"
+        },
+        {
+            "keyword": "ampisilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387170002",
+            "coding_display": "Ampicillin",
+            "text": "Alergi ampisilin"
+        },
+        {
+            "keyword": "analgetik",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "373265006",
+            "coding_display": "Analgesic",
+            "text": "Alergi analgetik"
+        },
+        {
+            "keyword": "analsik",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi analsik"
+        },
+        {
+            "keyword": "angiografi",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "762766007",
+            "coding_display": "Iodinated contrast medium",
+            "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
+        },
+        {
+            "keyword": "anjing",
             "category": "environment",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "9104001",
-            "coding_display": "Bee venom protein",
-            "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
+            "coding_code": "256440009",
+            "coding_display": "Dog dander",
+            "text": "Alergi bulu dan protein anjing (Can f 1, Can f 2)"
+        },
+        {
+            "keyword": "antalgin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi antalgin"
+        },
+        {
+            "keyword": "antalgin, ibuprofen",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi antalgin, ibuprofen"
+        },
+        {
+            "keyword": "antalgin/ metamizole/ metampiron",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi antalgin/ metamizole/ metampiron"
+        },
+        {
+            "keyword": "anti nyeri",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi ibuprofen dan golongan NSAID"
+        },
+        {
+            "keyword": "antibiotik",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "419241000",
+            "coding_display": "Antibacterial",
+            "text": "Alergi antibiotik"
+        },
+        {
+            "keyword": "antibiotik (tidak ingat namanya)",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "419241000",
+            "coding_display": "Antibacterial",
+            "text": "Alergi antibiotik (tidak ingat namanya)"
+        },
+        {
+            "keyword": "antibiotik lupa nama obat",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "419241000",
+            "coding_display": "Antibacterial",
+            "text": "Alergi antibiotik lupa nama obat"
+        },
+        {
+            "keyword": "antibiotika",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "419241000",
+            "coding_display": "Antibacterial",
+            "text": "Alergi antibiotika"
+        },
+        {
+            "keyword": "antidiabetik",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387467008",
+            "coding_display": "Metformin",
+            "text": "Intoleransi atau alergi metformin (obat diabetes oral)"
+        },
+        {
+            "keyword": "antikoagulan",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372756006",
+            "coding_display": "Warfarin",
+            "text": "Reaksi alergi terhadap warfarin (antikoagulan oral)"
+        },
+        {
+            "keyword": "antinyeri",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "373265006",
+            "coding_display": "Analgesic",
+            "text": "Alergi antinyeri"
+        },
+        {
+            "keyword": "antiseptik",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "52416002",
+            "coding_display": "Chlorhexidine",
+            "text": "Alergi klorheksidin (antiseptik luka dan obat kumur)"
+        },
+        {
+            "keyword": "antrain",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi antrain"
+        },
+        {
+            "keyword": "asam asetilsalisilat",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387458008",
+            "coding_display": "Aspirin",
+            "text": "Alergi asam asetilsalisilat"
+        },
+        {
+            "keyword": "asam mefenamat",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387185008",
+            "coding_display": "Mefenamic acid",
+            "text": "Alergi asam mefenamat"
+        },
+        {
+            "keyword": "asam mefenamat, ketorolac, ibuprofen",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387185008",
+            "coding_display": "Mefenamic acid",
+            "text": "Alergi asam mefenamat, ketorolac, ibuprofen"
+        },
+        {
+            "keyword": "asap rokok",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "102407002",
+            "coding_display": "Tobacco smoke",
+            "text": "Alergi asap rokok"
+        },
+        {
+            "keyword": "asetosal",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387458008",
+            "coding_display": "Aspirin",
+            "text": "Alergi asetosal"
+        },
+        {
+            "keyword": "asmef",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387185008",
+            "coding_display": "Mefenamic acid",
+            "text": "Alergi asmef"
+        },
+        {
+            "keyword": "aspergillus",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "419474003",
+            "coding_display": "Allergy to mold",
+            "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
+        },
+        {
+            "keyword": "aspilet",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387458008",
+            "coding_display": "Aspirin",
+            "text": "Alergi aspilet"
+        },
+        {
+            "keyword": "aspirin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387458008",
+            "coding_display": "Aspirin",
+            "text": "Alergi aspirin"
+        },
+        {
+            "keyword": "attalpugit",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "17917000",
+            "coding_display": "Activated attapulgite",
+            "text": "Alergi attalpugit"
+        },
+        {
+            "keyword": "attapulgite",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "17917000",
+            "coding_display": "Activated attapulgite",
+            "text": "Alergi attapulgite"
+        },
+        {
+            "keyword": "ayam",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226955001",
+            "coding_display": "Chicken - meat",
+            "text": "Alergi ayam"
+        },
+        {
+            "keyword": "ayam , telur, seafood",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "44027008",
+            "coding_display": "Seafood",
+            "text": "Alergi ayam , telur, seafood"
+        },
+        {
+            "keyword": "ayam dan telor horn",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226955001",
+            "coding_display": "Chicken - meat",
+            "text": "Alergi ayam dan telor horn"
+        },
+        {
+            "keyword": "ayam dan telur",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226955001",
+            "coding_display": "Chicken - meat",
+            "text": "Alergi ayam dan telur"
+        },
+        {
+            "keyword": "ayam horen",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226955001",
+            "coding_display": "Chicken - meat",
+            "text": "Alergi ayam horen"
+        },
+        {
+            "keyword": "ayam potong",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226955001",
+            "coding_display": "Chicken - meat",
+            "text": "Alergi ayam potong"
+        },
+        {
+            "keyword": "ayam potong dan telur",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226955001",
+            "coding_display": "Chicken - meat",
+            "text": "Alergi ayam potong dan telur"
+        },
+        {
+            "keyword": "ayam, seafood, telur",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "44027008",
+            "coding_display": "Seafood",
+            "text": "Alergi ayam, seafood, telur"
+        },
+        {
+            "keyword": "azithromycin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387531004",
+            "coding_display": "Azithromycin",
+            "text": "Alergi azithromycin"
+        },
+        {
+            "keyword": "azitromisin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387531004",
+            "coding_display": "Azithromycin",
+            "text": "Alergi azitromisin"
+        },
+        {
+            "keyword": "bactrim",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "363528007",
+            "coding_display": "Sulfonamide",
+            "text": "Alergi sulfonamida (kotrimoksazol, sulfametoksazol)"
+        },
+        {
+            "keyword": "bandeng",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "227037002",
+            "coding_display": "Fish",
+            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
+        },
+        {
+            "keyword": "bantal",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "84163006",
+            "coding_display": "House dust mite",
+            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
         },
         {
             "keyword": "bee",
@@ -1089,92 +601,44 @@
             "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
         },
         {
-            "keyword": "wasp",
+            "keyword": "benzoat",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256440009",
+            "coding_display": "Food preservative",
+            "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
+        },
+        {
+            "keyword": "bersin",
             "category": "environment",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "9104001",
-            "coding_display": "Bee venom protein",
-            "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
+            "coding_code": "256259004",
+            "coding_display": "Pollen",
+            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
         },
         {
-            "keyword": "nikel",
-            "category": "environment",
+            "keyword": "betadine",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256464006",
-            "coding_display": "Nickel",
-            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
+            "coding_code": "386989006",
+            "coding_display": "Povidone iodine",
+            "text": "Alergi betadine"
         },
         {
-            "keyword": "nickel",
-            "category": "environment",
+            "keyword": "biji wijen",
+            "category": "food",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256464006",
-            "coding_display": "Nickel",
-            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
+            "coding_code": "57126000",
+            "coding_display": "Sesame seed",
+            "text": "Alergi biji wijen, minyak wijen, dan tahini"
         },
         {
-            "keyword": "logam",
-            "category": "environment",
+            "keyword": "biskuit",
+            "category": "food",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256464006",
-            "coding_display": "Nickel",
-            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
-        },
-        {
-            "keyword": "perhiasan",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256464006",
-            "coding_display": "Nickel",
-            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
-        },
-        {
-            "keyword": "sabuk",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "256464006",
-            "coding_display": "Nickel",
-            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
-        },
-        {
-            "keyword": "rumput",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "116797008",
-            "coding_display": "Grass pollen",
-            "text": "Alergi serbuk sari rumput (Timothy grass, Bermuda grass)"
-        },
-        {
-            "keyword": "serbuk rumput",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "116797008",
-            "coding_display": "Grass pollen",
-            "text": "Alergi serbuk sari rumput (Timothy grass, Bermuda grass)"
-        },
-        {
-            "keyword": "grass pollen",
-            "category": "environment",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "116797008",
-            "coding_display": "Grass pollen",
-            "text": "Alergi serbuk sari rumput (Timothy grass, Bermuda grass)"
-        },
-        {
-            "keyword": "darah",
-            "category": "biologic",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "116154003",
-            "coding_display": "Blood product",
-            "text": "Alergi produk darah / reaksi transfusi"
-        },
-        {
-            "keyword": "transfusi",
-            "category": "biologic",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "116154003",
-            "coding_display": "Blood product",
-            "text": "Alergi produk darah / reaksi transfusi"
+            "coding_code": "412071004",
+            "coding_display": "Wheat",
+            "text": "Alergi gandum dan produk berbahan tepung terigu"
         },
         {
             "keyword": "blood product",
@@ -1185,7 +649,399 @@
             "text": "Alergi produk darah / reaksi transfusi"
         },
         {
-            "keyword": "plasma",
+            "keyword": "brufen",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi ibuprofen dan golongan NSAID"
+        },
+        {
+            "keyword": "bulu anjing",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256440009",
+            "coding_display": "Dog dander",
+            "text": "Alergi bulu dan protein anjing (Can f 1, Can f 2)"
+        },
+        {
+            "keyword": "bulu kucing",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "260152009",
+            "coding_display": "Cat dander",
+            "text": "Alergi bulu dan protein kucing (Fel d 1)"
+        },
+        {
+            "keyword": "buprofen",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi buprofen"
+        },
+        {
+            "keyword": "buprofen, aspirin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi buprofen, aspirin"
+        },
+        {
+            "keyword": "cakalang",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "227037002",
+            "coding_display": "Fish",
+            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
+        },
+        {
+            "keyword": "captopril",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387160004",
+            "coding_display": "Captopril",
+            "text": "Alergi captopril"
+        },
+        {
+            "keyword": "carbamazepine",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372894003",
+            "coding_display": "Carbamazepine",
+            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
+        },
+        {
+            "keyword": "cat dander",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "260152009",
+            "coding_display": "Cat dander",
+            "text": "Alergi bulu dan protein kucing (Fel d 1)"
+        },
+        {
+            "keyword": "cataflam",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "7034005",
+            "coding_display": "Diclofenac",
+            "text": "Alergi cataflam"
+        },
+        {
+            "keyword": "cefadroksil",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372651006",
+            "coding_display": "Cefadroxil",
+            "text": "Alergi cefadroksil"
+        },
+        {
+            "keyword": "cefadroxil",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372651006",
+            "coding_display": "Cefadroxil",
+            "text": "Alergi cefadroxil"
+        },
+        {
+            "keyword": "cefadroxil , cefixime",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372651006",
+            "coding_display": "Cefadroxil",
+            "text": "Alergi cefadroxil , cefixime"
+        },
+        {
+            "keyword": "cefadroxil atau piroxicam",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372651006",
+            "coding_display": "Cefadroxil",
+            "text": "Alergi cefadroxil atau piroxicam"
+        },
+        {
+            "keyword": "cefixim",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387536009",
+            "coding_display": "Cefixime",
+            "text": "Alergi cefixim"
+        },
+        {
+            "keyword": "cefixime",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387536009",
+            "coding_display": "Cefixime",
+            "text": "Alergi cefixime"
+        },
+        {
+            "keyword": "cefixime, cefadroxil, eritromisin, amoxicilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi cefixime, cefadroxil, eritromisin, amoxicilin"
+        },
+        {
+            "keyword": "cefotaxim",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372704003",
+            "coding_display": "Cefotaxime",
+            "text": "Alergi cefotaxim"
+        },
+        {
+            "keyword": "cefotaxime",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372704003",
+            "coding_display": "Cefotaxime",
+            "text": "Alergi cefotaxime"
+        },
+        {
+            "keyword": "ceftri",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372670001",
+            "coding_display": "Ceftriaxone",
+            "text": "Alergi ceftri"
+        },
+        {
+            "keyword": "ceftriaxon",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372670001",
+            "coding_display": "Ceftriaxone",
+            "text": "Alergi ceftriaxon"
+        },
+        {
+            "keyword": "ceftriaxone",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372670001",
+            "coding_display": "Ceftriaxone",
+            "text": "Alergi ceftriaxone"
+        },
+        {
+            "keyword": "ceftriaxone sodium",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372670001",
+            "coding_display": "Ceftriaxone",
+            "text": "Alergi ceftriaxone sodium"
+        },
+        {
+            "keyword": "ceftriaxone, santagesik",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372670001",
+            "coding_display": "Ceftriaxone",
+            "text": "Alergi ceftriaxone, santagesik"
+        },
+        {
+            "keyword": "cefuroxime",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Cephalosporin",
+            "text": "Alergi sefalosporin (cefixime, cefadroxil, ceftriaxone)"
+        },
+        {
+            "keyword": "cetirizine",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372523007",
+            "coding_display": "Cetirizine",
+            "text": "Alergi cetirizine"
+        },
+        {
+            "keyword": "chloramphenicol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372777009",
+            "coding_display": "Chloramphenicol",
+            "text": "Alergi chloramphenicol"
+        },
+        {
+            "keyword": "chlorhexidine",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "52416002",
+            "coding_display": "Chlorhexidine",
+            "text": "Alergi klorheksidin (antiseptik luka dan obat kumur)"
+        },
+        {
+            "keyword": "chlorphenamine",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372914003",
+            "coding_display": "Chlorpheniramine",
+            "text": "Alergi chlorphenamine"
+        },
+        {
+            "keyword": "cipro",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372840008",
+            "coding_display": "Ciprofloxacin",
+            "text": "Alergi cipro"
+        },
+        {
+            "keyword": "ciprofloksasin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372840008",
+            "coding_display": "Ciprofloxacin",
+            "text": "Alergi ciprofloksasin"
+        },
+        {
+            "keyword": "ciprofloxacin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372840008",
+            "coding_display": "Ciprofloxacin",
+            "text": "Alergi ciprofloxacin"
+        },
+        {
+            "keyword": "clindamicin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372786004",
+            "coding_display": "Clindamycin",
+            "text": "Alergi clindamicin"
+        },
+        {
+            "keyword": "clindamycin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372786004",
+            "coding_display": "Clindamycin",
+            "text": "Alergi clindamycin"
+        },
+        {
+            "keyword": "cockroach",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "84333007",
+            "coding_display": "Cockroach",
+            "text": "Alergi kecoak (Blo t 5, Per a 1)"
+        },
+        {
+            "keyword": "codeine",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372691009",
+            "coding_display": "Codeine",
+            "text": "Alergi kodein dan golongan opioid"
+        },
+        {
+            "keyword": "cokelat",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "102262009",
+            "coding_display": "Chocolate",
+            "text": "Alergi cokelat"
+        },
+        {
+            "keyword": "coklat",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "102262009",
+            "coding_display": "Chocolate",
+            "text": "Alergi coklat"
+        },
+        {
+            "keyword": "cotrim",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "777642002",
+            "coding_display": "Sulfamethoxazole and trimethoprim only product",
+            "text": "Alergi cotrim"
+        },
+        {
+            "keyword": "cotrim, asam asetilsalisilat sulfa, asa, omegesic",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "777642002",
+            "coding_display": "Sulfamethoxazole and trimethoprim only product",
+            "text": "Alergi cotrim, asam asetilsalisilat sulfa, asa, omegesic"
+        },
+        {
+            "keyword": "cotrimoxazole",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "777642002",
+            "coding_display": "Sulfamethoxazole and trimethoprim only product",
+            "text": "Alergi cotrimoxazole"
+        },
+        {
+            "keyword": "ct scan",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "762766007",
+            "coding_display": "Iodinated contrast medium",
+            "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
+        },
+        {
+            "keyword": "ctm",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372914003",
+            "coding_display": "Chlorpheniramine",
+            "text": "Alergi ctm"
+        },
+        {
+            "keyword": "cuaca dingin",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256234008",
+            "coding_display": "Cold air",
+            "text": "Alergi cuaca dingin"
+        },
+        {
+            "keyword": "cumi",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735006003",
+            "coding_display": "Squid",
+            "text": "Alergi cumi"
+        },
+        {
+            "keyword": "cumi-cumi",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735006003",
+            "coding_display": "Squid",
+            "text": "Alergi cumi-cumi"
+        },
+        {
+            "keyword": "daging ayam",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226955001",
+            "coding_display": "Chicken - meat",
+            "text": "Alergi daging ayam"
+        },
+        {
+            "keyword": "daging sapi",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226916002",
+            "coding_display": "Beef",
+            "text": "Alergi daging sapi"
+        },
+        {
+            "keyword": "dairy",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "227183005",
+            "coding_display": "Milk protein",
+            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
+        },
+        {
+            "keyword": "darah",
             "category": "biologic",
             "coding_system": "http://snomed.info/sct",
             "coding_code": "116154003",
@@ -1193,20 +1049,380 @@
             "text": "Alergi produk darah / reaksi transfusi"
         },
         {
-            "keyword": "trombosit",
-            "category": "biologic",
+            "keyword": "debu",
+            "category": "environment",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "116154003",
-            "coding_display": "Blood product",
-            "text": "Alergi produk darah / reaksi transfusi"
+            "coding_code": "128488006",
+            "coding_display": "House dust",
+            "text": "Alergi debu"
         },
         {
-            "keyword": "vaksin",
-            "category": "biologic",
+            "keyword": "debu rokok",
+            "category": "environment",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "59037007",
-            "coding_display": "Vaccine allergy",
-            "text": "Reaksi alergi terhadap vaksin berbasis telur (influenza)"
+            "coding_code": "102407002",
+            "coding_display": "Tobacco smoke",
+            "text": "Alergi debu rokok"
+        },
+        {
+            "keyword": "debu rumah",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "128488006",
+            "coding_display": "House dust",
+            "text": "Alergi debu rumah"
+        },
+        {
+            "keyword": "deksametason",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372584003",
+            "coding_display": "Dexamethasone",
+            "text": "Alergi deksametason"
+        },
+        {
+            "keyword": "deodoran",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "406460000",
+            "coding_display": "Perfume",
+            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
+        },
+        {
+            "keyword": "dexametason",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372584003",
+            "coding_display": "Dexamethasone",
+            "text": "Alergi dexametason"
+        },
+        {
+            "keyword": "dexamethasone",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372584003",
+            "coding_display": "Dexamethasone",
+            "text": "Alergi dexamethasone"
+        },
+        {
+            "keyword": "dexamethasone, metylprednisolon, ctm",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372584003",
+            "coding_display": "Dexamethasone",
+            "text": "Alergi dexamethasone, metylprednisolon, ctm"
+        },
+        {
+            "keyword": "diclofenac",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "7034005",
+            "coding_display": "Diclofenac",
+            "text": "Alergi diclofenac"
+        },
+        {
+            "keyword": "diklofenak",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "7034005",
+            "coding_display": "Diclofenac",
+            "text": "Alergi diklofenak"
+        },
+        {
+            "keyword": "dingin",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256234008",
+            "coding_display": "Cold air",
+            "text": "Alergi dingin"
+        },
+        {
+            "keyword": "dog dander",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256440009",
+            "coding_display": "Dog dander",
+            "text": "Alergi bulu dan protein anjing (Can f 1, Can f 2)"
+        },
+        {
+            "keyword": "doksisiklin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372478003",
+            "coding_display": "Doxycycline",
+            "text": "Alergi doksisiklin"
+        },
+        {
+            "keyword": "domperidon",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387181004",
+            "coding_display": "Domperidone",
+            "text": "Alergi domperidon"
+        },
+        {
+            "keyword": "domperidone",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387181004",
+            "coding_display": "Domperidone",
+            "text": "Alergi domperidone"
+        },
+        {
+            "keyword": "doxycycline",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372478003",
+            "coding_display": "Doxycycline",
+            "text": "Alergi doxycycline"
+        },
+        {
+            "keyword": "dust mite",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "84163006",
+            "coding_display": "House dust mite",
+            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
+        },
+        {
+            "keyword": "ebi",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "278840001",
+            "coding_display": "Shrimp",
+            "text": "Alergi ebi"
+        },
+        {
+            "keyword": "egg",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "102263004",
+            "coding_display": "Eggs",
+            "text": "Alergi telur ayam dan olahannya"
+        },
+        {
+            "keyword": "epilepsi",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372894003",
+            "coding_display": "Carbamazepine",
+            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
+        },
+        {
+            "keyword": "eritromisin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372694001",
+            "coding_display": "Erythromycin",
+            "text": "Alergi eritromisin"
+        },
+        {
+            "keyword": "erythromycin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372694001",
+            "coding_display": "Erythromycin",
+            "text": "Alergi erythromycin"
+        },
+        {
+            "keyword": "fragrans",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "406460000",
+            "coding_display": "Perfume",
+            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
+        },
+        {
+            "keyword": "furosemid",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387475002",
+            "coding_display": "Furosemide",
+            "text": "Alergi furosemid"
+        },
+        {
+            "keyword": "furosemide",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387475002",
+            "coding_display": "Furosemide",
+            "text": "Alergi furosemide"
+        },
+        {
+            "keyword": "gandum",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "89811004",
+            "coding_display": "Gluten",
+            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
+        },
+        {
+            "keyword": "gentamicin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387321007",
+            "coding_display": "Gentamicin",
+            "text": "Alergi gentamicin"
+        },
+        {
+            "keyword": "gentamisin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387321007",
+            "coding_display": "Gentamicin",
+            "text": "Alergi gentamisin"
+        },
+        {
+            "keyword": "gliben",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "384978002",
+            "coding_display": "Glyburide",
+            "text": "Alergi gliben"
+        },
+        {
+            "keyword": "gliben, alopurinol, diklofenak",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387135004",
+            "coding_display": "Allopurinol",
+            "text": "Alergi gliben, alopurinol, diklofenak"
+        },
+        {
+            "keyword": "glibenclamide",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "384978002",
+            "coding_display": "Glyburide",
+            "text": "Alergi glibenclamide"
+        },
+        {
+            "keyword": "glibenklamid",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "384978002",
+            "coding_display": "Glyburide",
+            "text": "Alergi glibenklamid"
+        },
+        {
+            "keyword": "glucophage",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387467008",
+            "coding_display": "Metformin",
+            "text": "Intoleransi atau alergi metformin (obat diabetes oral)"
+        },
+        {
+            "keyword": "gluten",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "89811004",
+            "coding_display": "Gluten",
+            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
+        },
+        {
+            "keyword": "golongan antalgin, penicillin dan amoxicillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi golongan antalgin, penicillin dan amoxicillin"
+        },
+        {
+            "keyword": "golongan penicillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "764146007",
+            "coding_display": "Penicillin",
+            "text": "Alergi golongan penicillin"
+        },
+        {
+            "keyword": "golongan steroid",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116596006",
+            "coding_display": "Glucocorticoid-containing product",
+            "text": "Alergi golongan steroid"
+        },
+        {
+            "keyword": "grass pollen",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116797008",
+            "coding_display": "Grass pollen",
+            "text": "Alergi serbuk sari rumput (Timothy grass, Bermuda grass)"
+        },
+        {
+            "keyword": "groundnut",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "406455002",
+            "coding_display": "Peanut",
+            "text": "Alergi kacang tanah dan olahannya"
+        },
+        {
+            "keyword": "hasil laut",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "44027008",
+            "coding_display": "Seafood",
+            "text": "Alergi makanan laut (kerang, udang, kepiting, lobster)"
+        },
+        {
+            "keyword": "hazelnut",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735029006",
+            "coding_display": "Tree nut",
+            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
+        },
+        {
+            "keyword": "ibu profen",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi ibu profen"
+        },
+        {
+            "keyword": "ibuprofen",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi ibuprofen"
+        },
+        {
+            "keyword": "ibuprofen, vitamin b",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi ibuprofen, vitamin b"
+        },
+        {
+            "keyword": "ikan",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735971005",
+            "coding_display": "Fish",
+            "text": "Alergi ikan"
+        },
+        {
+            "keyword": "ikan asin",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735971005",
+            "coding_display": "Fish",
+            "text": "Alergi ikan asin"
+        },
+        {
+            "keyword": "ikan laut",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735971005",
+            "coding_display": "Fish",
+            "text": "Alergi ikan laut"
         },
         {
             "keyword": "imunisasi",
@@ -1225,68 +1441,12 @@
             "text": "Reaksi alergi terhadap vaksin berbasis telur (influenza)"
         },
         {
-            "keyword": "vaccine",
-            "category": "biologic",
+            "keyword": "insulin",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "59037007",
-            "coding_display": "Vaccine allergy",
-            "text": "Reaksi alergi terhadap vaksin berbasis telur (influenza)"
-        },
-        {
-            "keyword": "parfum",
-            "category": "other",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406460000",
-            "coding_display": "Perfume",
-            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
-        },
-        {
-            "keyword": "wewangian",
-            "category": "other",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406460000",
-            "coding_display": "Perfume",
-            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
-        },
-        {
-            "keyword": "fragrans",
-            "category": "other",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406460000",
-            "coding_display": "Perfume",
-            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
-        },
-        {
-            "keyword": "kosmetik",
-            "category": "other",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406460000",
-            "coding_display": "Perfume",
-            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
-        },
-        {
-            "keyword": "deodoran",
-            "category": "other",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406460000",
-            "coding_display": "Perfume",
-            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
-        },
-        {
-            "keyword": "pewangi",
-            "category": "other",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "406460000",
-            "coding_display": "Perfume",
-            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
-        },
-        {
-            "keyword": "kontras",
-            "category": "other",
-            "coding_system": "http://snomed.info/sct",
-            "coding_code": "762766007",
-            "coding_display": "Iodinated contrast medium",
-            "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
+            "coding_code": "67866001",
+            "coding_display": "Insulin",
+            "text": "Alergi insulin"
         },
         {
             "keyword": "iodin",
@@ -1305,28 +1465,196 @@
             "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
         },
         {
-            "keyword": "CT scan",
-            "category": "other",
+            "keyword": "jamur",
+            "category": "environment",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "762766007",
-            "coding_display": "Iodinated contrast medium",
-            "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
+            "coding_code": "419474003",
+            "coding_display": "Allergy to mold",
+            "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
         },
         {
-            "keyword": "rontgen",
-            "category": "other",
+            "keyword": "kacang",
+            "category": "food",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "762766007",
-            "coding_display": "Iodinated contrast medium",
-            "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
+            "coding_code": "762952008",
+            "coding_display": "Peanut",
+            "text": "Alergi kacang"
         },
         {
-            "keyword": "angiografi",
-            "category": "other",
+            "keyword": "kacang pohon",
+            "category": "food",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "762766007",
-            "coding_display": "Iodinated contrast medium",
-            "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
+            "coding_code": "735029006",
+            "coding_display": "Tree nut",
+            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
+        },
+        {
+            "keyword": "kacang tanah",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "762952008",
+            "coding_display": "Peanut",
+            "text": "Alergi kacang tanah"
+        },
+        {
+            "keyword": "kalium diklofenak",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "7034005",
+            "coding_display": "Diclofenac",
+            "text": "Alergi kalium diklofenak"
+        },
+        {
+            "keyword": "kapang",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "419474003",
+            "coding_display": "Allergy to mold",
+            "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
+        },
+        {
+            "keyword": "kaptopril",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387160004",
+            "coding_display": "Captopril",
+            "text": "Alergi kaptopril"
+        },
+        {
+            "keyword": "karbamazepin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372894003",
+            "coding_display": "Carbamazepine",
+            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
+        },
+        {
+            "keyword": "karet",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "111088007",
+            "coding_display": "Latex",
+            "text": "Alergi karet"
+        },
+        {
+            "keyword": "kasur",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "84163006",
+            "coding_display": "House dust mite",
+            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
+        },
+        {
+            "keyword": "kecoak",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "84333007",
+            "coding_display": "Cockroach",
+            "text": "Alergi kecoak (Blo t 5, Per a 1)"
+        },
+        {
+            "keyword": "kedelai",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226911007",
+            "coding_display": "Soybean oil",
+            "text": "Alergi kedelai"
+        },
+        {
+            "keyword": "kejang",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372894003",
+            "coding_display": "Carbamazepine",
+            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
+        },
+        {
+            "keyword": "keju",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "227183005",
+            "coding_display": "Milk protein",
+            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
+        },
+        {
+            "keyword": "kenari",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735029006",
+            "coding_display": "Tree nut",
+            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
+        },
+        {
+            "keyword": "kepiting",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735977009",
+            "coding_display": "Marine crustacean",
+            "text": "Alergi kepiting"
+        },
+        {
+            "keyword": "kerang",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735029006",
+            "coding_display": "Shellfish",
+            "text": "Alergi kerang"
+        },
+        {
+            "keyword": "ketoprofen",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "386832008",
+            "coding_display": "Ketoprofen",
+            "text": "Alergi ketoprofen"
+        },
+        {
+            "keyword": "ketoproven",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "386832008",
+            "coding_display": "Ketoprofen",
+            "text": "Alergi ketoproven"
+        },
+        {
+            "keyword": "ketorolac",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372501008",
+            "coding_display": "Ketorolac",
+            "text": "Alergi ketorolac"
+        },
+        {
+            "keyword": "ketorolak",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372501008",
+            "coding_display": "Ketorolac",
+            "text": "Alergi ketorolak"
+        },
+        {
+            "keyword": "klindamisin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372786004",
+            "coding_display": "Clindamycin",
+            "text": "Alergi klindamisin"
+        },
+        {
+            "keyword": "kloramfenikol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372777009",
+            "coding_display": "Chloramphenicol",
+            "text": "Alergi kloramfenikol"
+        },
+        {
+            "keyword": "klorfeniramin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372914003",
+            "coding_display": "Chlorpheniramine",
+            "text": "Alergi klorfeniramin"
         },
         {
             "keyword": "klorheksidin",
@@ -1337,68 +1665,180 @@
             "text": "Alergi klorheksidin (antiseptik luka dan obat kumur)"
         },
         {
-            "keyword": "chlorhexidine",
-            "category": "other",
+            "keyword": "kodein",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "52416002",
-            "coding_display": "Chlorhexidine",
-            "text": "Alergi klorheksidin (antiseptik luka dan obat kumur)"
+            "coding_code": "372691009",
+            "coding_display": "Codeine",
+            "text": "Alergi kodein dan golongan opioid"
         },
         {
-            "keyword": "antiseptik",
+            "keyword": "kontras",
             "category": "other",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "52416002",
-            "coding_display": "Chlorhexidine",
-            "text": "Alergi klorheksidin (antiseptik luka dan obat kumur)"
+            "coding_code": "762766007",
+            "coding_display": "Iodinated contrast medium",
+            "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
         },
         {
-            "keyword": "betadine",
-            "category": "other",
+            "keyword": "kortikosteroid",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "52416002",
-            "coding_display": "Chlorhexidine",
-            "text": "Alergi klorheksidin (antiseptik luka dan obat kumur)"
+            "coding_code": "116596006",
+            "coding_display": "Glucocorticoid-containing product",
+            "text": "Alergi kortikosteroid"
         },
         {
-            "keyword": "obat kumur",
+            "keyword": "kosmetik",
             "category": "other",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "52416002",
-            "coding_display": "Chlorhexidine",
-            "text": "Alergi klorheksidin (antiseptik luka dan obat kumur)"
+            "coding_code": "406460000",
+            "coding_display": "Perfume",
+            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
         },
         {
-            "keyword": "pengawet",
-            "category": "other",
+            "keyword": "kotrimoksazol",
+            "category": "medication",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256440009",
-            "coding_display": "Food preservative",
-            "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
+            "coding_code": "777642002",
+            "coding_display": "Sulfamethoxazole and trimethoprim only product",
+            "text": "Alergi kotrimoksazol"
         },
         {
-            "keyword": "sulfit",
-            "category": "other",
+            "keyword": "kucing",
+            "category": "environment",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256440009",
-            "coding_display": "Food preservative",
-            "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
+            "coding_code": "260152009",
+            "coding_display": "Cat dander",
+            "text": "Alergi bulu dan protein kucing (Fel d 1)"
         },
         {
-            "keyword": "benzoat",
-            "category": "other",
+            "keyword": "kuning telur",
+            "category": "food",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256440009",
-            "coding_display": "Food preservative",
-            "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
+            "coding_code": "102263004",
+            "coding_display": "Eggs",
+            "text": "Alergi telur ayam dan olahannya"
         },
         {
-            "keyword": "paraben",
-            "category": "other",
+            "keyword": "laktosa",
+            "category": "food",
             "coding_system": "http://snomed.info/sct",
-            "coding_code": "256440009",
-            "coding_display": "Food preservative",
-            "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
+            "coding_code": "227183005",
+            "coding_display": "Milk protein",
+            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
+        },
+        {
+            "keyword": "lansoprazol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "386888004",
+            "coding_display": "Lansoprazole",
+            "text": "Alergi lansoprazol"
+        },
+        {
+            "keyword": "lansoprazole",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "386888004",
+            "coding_display": "Lansoprazole",
+            "text": "Alergi lansoprazole"
+        },
+        {
+            "keyword": "lasix",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387475002",
+            "coding_display": "Furosemide",
+            "text": "Alergi lasix"
+        },
+        {
+            "keyword": "lateks",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256245006",
+            "coding_display": "Latex",
+            "text": "Alergi lateks / karet alam (sarung tangan, balon, kateter)"
+        },
+        {
+            "keyword": "latex",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "111088007",
+            "coding_display": "Latex",
+            "text": "Alergi latex"
+        },
+        {
+            "keyword": "lebah",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "9104001",
+            "coding_display": "Bee venom protein",
+            "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
+        },
+        {
+            "keyword": "lele",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735971005",
+            "coding_display": "Fish",
+            "text": "Alergi lele"
+        },
+        {
+            "keyword": "levofloksasin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387552007",
+            "coding_display": "Levofloxacin",
+            "text": "Alergi levofloksasin"
+        },
+        {
+            "keyword": "levofloxacin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387552007",
+            "coding_display": "Levofloxacin",
+            "text": "Alergi levofloxacin"
+        },
+        {
+            "keyword": "lidocaine",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387480006",
+            "coding_display": "Lidocaine",
+            "text": "Alergi lidocaine"
+        },
+        {
+            "keyword": "lidokain",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387480006",
+            "coding_display": "Lidocaine",
+            "text": "Alergi lidokain"
+        },
+        {
+            "keyword": "lipas",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "84333007",
+            "coding_display": "Cockroach",
+            "text": "Alergi kecoak (Blo t 5, Per a 1)"
+        },
+        {
+            "keyword": "lobster",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735977009",
+            "coding_display": "Marine crustacean",
+            "text": "Alergi lobster"
+        },
+        {
+            "keyword": "logam",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256464006",
+            "coding_display": "Nickel",
+            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
         },
         {
             "keyword": "makanan kemasan",
@@ -1409,12 +1849,1260 @@
             "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
         },
         {
-            "keyword": "additif",
+            "keyword": "makanan laut",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "44027008",
+            "coding_display": "Seafood",
+            "text": "Alergi makanan laut"
+        },
+        {
+            "keyword": "mede",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735029006",
+            "coding_display": "Tree nut",
+            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
+        },
+        {
+            "keyword": "mefenamic acid",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387185008",
+            "coding_display": "Mefenamic acid",
+            "text": "Alergi mefenamic acid"
+        },
+        {
+            "keyword": "mefinal",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387185008",
+            "coding_display": "Mefenamic acid",
+            "text": "Alergi mefinal"
+        },
+        {
+            "keyword": "mentega",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "227183005",
+            "coding_display": "Milk protein",
+            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
+        },
+        {
+            "keyword": "metamizol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi metamizol"
+        },
+        {
+            "keyword": "metamizol ,ceftri",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372670001",
+            "coding_display": "Ceftriaxone",
+            "text": "Alergi metamizol ,ceftri"
+        },
+        {
+            "keyword": "metamizol, asam mefenamat, nadic, antalgin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi metamizol, asam mefenamat, nadic, antalgin"
+        },
+        {
+            "keyword": "metamizole",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi metamizole"
+        },
+        {
+            "keyword": "metampiron",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi metampiron"
+        },
+        {
+            "keyword": "metformin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372567009",
+            "coding_display": "Metformin",
+            "text": "Alergi metformin"
+        },
+        {
+            "keyword": "methylprednisolone",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116593003",
+            "coding_display": "Methylprednisolone",
+            "text": "Alergi methylprednisolone"
+        },
+        {
+            "keyword": "metilprednisolon",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116593003",
+            "coding_display": "Methylprednisolone",
+            "text": "Alergi metilprednisolon"
+        },
+        {
+            "keyword": "metronidazol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372602008",
+            "coding_display": "Metronidazole",
+            "text": "Alergi metronidazol"
+        },
+        {
+            "keyword": "metronidazole",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372602008",
+            "coding_display": "Metronidazole",
+            "text": "Alergi metronidazole"
+        },
+        {
+            "keyword": "metylprednisolon",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116593003",
+            "coding_display": "Methylprednisolone",
+            "text": "Alergi metylprednisolon"
+        },
+        {
+            "keyword": "mie",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "412071004",
+            "coding_display": "Wheat",
+            "text": "Alergi gandum dan produk berbahan tepung terigu"
+        },
+        {
+            "keyword": "minosiklin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372840008",
+            "coding_display": "Tetracycline",
+            "text": "Alergi tetrasiklin (antibiotik doksisiklin, minosiklin)"
+        },
+        {
+            "keyword": "minyak wijen",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "57126000",
+            "coding_display": "Sesame seed",
+            "text": "Alergi biji wijen, minyak wijen, dan tahini"
+        },
+        {
+            "keyword": "mold",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "419474003",
+            "coding_display": "Allergy to mold",
+            "text": "Alergi jamur / kapang (Aspergillus, Alternaria, Cladosporium)"
+        },
+        {
+            "keyword": "morfin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372691009",
+            "coding_display": "Codeine",
+            "text": "Alergi kodein dan golongan opioid"
+        },
+        {
+            "keyword": "mujair",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "227037002",
+            "coding_display": "Fish",
+            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
+        },
+        {
+            "keyword": "nadic",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "7034005",
+            "coding_display": "Diclofenac",
+            "text": "Alergi nadic"
+        },
+        {
+            "keyword": "natrium diclofenak",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "7034005",
+            "coding_display": "Diclofenac",
+            "text": "Alergi natrium diclofenak"
+        },
+        {
+            "keyword": "natrium diklofenak",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "7034005",
+            "coding_display": "Diclofenac",
+            "text": "Alergi natrium diklofenak"
+        },
+        {
+            "keyword": "neurobion",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "103069003",
+            "coding_display": "Vitamin B and/or vitamin B derivative",
+            "text": "Alergi neurobion"
+        },
+        {
+            "keyword": "new diatabs",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "17917000",
+            "coding_display": "Activated attapulgite",
+            "text": "Alergi new diatabs"
+        },
+        {
+            "keyword": "nickel",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256464006",
+            "coding_display": "Nickel",
+            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
+        },
+        {
+            "keyword": "nikel",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256464006",
+            "coding_display": "Nickel",
+            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
+        },
+        {
+            "keyword": "novalgin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi novalgin"
+        },
+        {
+            "keyword": "nsaid",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi ibuprofen dan golongan NSAID"
+        },
+        {
+            "keyword": "obat abnntibiotik jenis cillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "764146007",
+            "coding_display": "Penicillin",
+            "text": "Alergi obat abnntibiotik jenis cillin"
+        },
+        {
+            "keyword": "obat antinyeri tidak tahu namanya",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "373265006",
+            "coding_display": "Analgesic",
+            "text": "Alergi obat antinyeri tidak tahu namanya"
+        },
+        {
+            "keyword": "obat kumur",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "52416002",
+            "coding_display": "Chlorhexidine",
+            "text": "Alergi klorheksidin (antiseptik luka dan obat kumur)"
+        },
+        {
+            "keyword": "omeprazol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387137007",
+            "coding_display": "Omeprazole",
+            "text": "Alergi omeprazol"
+        },
+        {
+            "keyword": "omeprazole",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387137007",
+            "coding_display": "Omeprazole",
+            "text": "Alergi omeprazole"
+        },
+        {
+            "keyword": "ondansetron",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372487007",
+            "coding_display": "Ondansetron",
+            "text": "Alergi ondansetron"
+        },
+        {
+            "keyword": "opioid",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372691009",
+            "coding_display": "Codeine",
+            "text": "Alergi kodein dan golongan opioid"
+        },
+        {
+            "keyword": "pamol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387517004",
+            "coding_display": "Acetaminophen",
+            "text": "Alergi pamol"
+        },
+        {
+            "keyword": "paraben",
             "category": "other",
             "coding_system": "http://snomed.info/sct",
             "coding_code": "256440009",
             "coding_display": "Food preservative",
             "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
+        },
+        {
+            "keyword": "paracetamol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387517004",
+            "coding_display": "Acetaminophen",
+            "text": "Alergi paracetamol"
+        },
+        {
+            "keyword": "parasetamol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387517004",
+            "coding_display": "Acetaminophen",
+            "text": "Alergi parasetamol"
+        },
+        {
+            "keyword": "parasetamol, oat",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387517004",
+            "coding_display": "Acetaminophen",
+            "text": "Alergi parasetamol, oat"
+        },
+        {
+            "keyword": "parfum",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "406460000",
+            "coding_display": "Perfume",
+            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
+        },
+        {
+            "keyword": "pasta",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "412071004",
+            "coding_display": "Wheat",
+            "text": "Alergi gandum dan produk berbahan tepung terigu"
+        },
+        {
+            "keyword": "peanut",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "406455002",
+            "coding_display": "Peanut",
+            "text": "Alergi kacang tanah dan olahannya"
+        },
+        {
+            "keyword": "pengawet",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256440009",
+            "coding_display": "Food preservative",
+            "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
+        },
+        {
+            "keyword": "pengencer darah",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372756006",
+            "coding_display": "Warfarin",
+            "text": "Reaksi alergi terhadap warfarin (antikoagulan oral)"
+        },
+        {
+            "keyword": "penicilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "764146007",
+            "coding_display": "Penicillin",
+            "text": "Alergi penicilin"
+        },
+        {
+            "keyword": "penicillin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "764146007",
+            "coding_display": "Penicillin",
+            "text": "Alergi penicillin"
+        },
+        {
+            "keyword": "penisilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "764146007",
+            "coding_display": "Penicillin",
+            "text": "Alergi penisilin"
+        },
+        {
+            "keyword": "perhiasan",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256464006",
+            "coding_display": "Nickel",
+            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
+        },
+        {
+            "keyword": "pewangi",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "406460000",
+            "coding_display": "Perfume",
+            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
+        },
+        {
+            "keyword": "pinicilin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "764146007",
+            "coding_display": "Penicillin",
+            "text": "Alergi pinicilin"
+        },
+        {
+            "keyword": "piroksikam",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387153005",
+            "coding_display": "Piroxicam",
+            "text": "Alergi piroksikam"
+        },
+        {
+            "keyword": "piroxicam",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387153005",
+            "coding_display": "Piroxicam",
+            "text": "Alergi piroxicam"
+        },
+        {
+            "keyword": "pistachio",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735029006",
+            "coding_display": "Tree nut",
+            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
+        },
+        {
+            "keyword": "plasma",
+            "category": "biologic",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116154003",
+            "coding_display": "Blood product",
+            "text": "Alergi produk darah / reaksi transfusi"
+        },
+        {
+            "keyword": "plester",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "111088007",
+            "coding_display": "Latex",
+            "text": "Alergi plester"
+        },
+        {
+            "keyword": "pollen",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256259004",
+            "coding_display": "Pollen",
+            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
+        },
+        {
+            "keyword": "pollinosis",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256259004",
+            "coding_display": "Pollen",
+            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
+        },
+        {
+            "keyword": "ponstan",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387185008",
+            "coding_display": "Mefenamic acid",
+            "text": "Alergi ponstan"
+        },
+        {
+            "keyword": "povidone iodine",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "386989006",
+            "coding_display": "Povidone iodine",
+            "text": "Alergi povidone iodine"
+        },
+        {
+            "keyword": "proris",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387207008",
+            "coding_display": "Ibuprofen",
+            "text": "Alergi proris"
+        },
+        {
+            "keyword": "putih telur",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "102263004",
+            "coding_display": "Eggs",
+            "text": "Alergi telur ayam dan olahannya"
+        },
+        {
+            "keyword": "rajungan",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735977009",
+            "coding_display": "Marine crustacean",
+            "text": "Alergi rajungan"
+        },
+        {
+            "keyword": "ranitidin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372755005",
+            "coding_display": "Ranitidine",
+            "text": "Alergi ranitidin"
+        },
+        {
+            "keyword": "ranitidin,amikasin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372755005",
+            "coding_display": "Ranitidine",
+            "text": "Alergi ranitidin,amikasin"
+        },
+        {
+            "keyword": "ranitidine",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372755005",
+            "coding_display": "Ranitidine",
+            "text": "Alergi ranitidine"
+        },
+        {
+            "keyword": "rinitis",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256259004",
+            "coding_display": "Pollen",
+            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
+        },
+        {
+            "keyword": "rontgen",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "762766007",
+            "coding_display": "Iodinated contrast medium",
+            "text": "Alergi kontras iodin untuk radiologi (CT scan, angiografi)"
+        },
+        {
+            "keyword": "roti",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "89811004",
+            "coding_display": "Gluten",
+            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
+        },
+        {
+            "keyword": "rumput",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116797008",
+            "coding_display": "Grass pollen",
+            "text": "Alergi serbuk sari rumput (Timothy grass, Bermuda grass)"
+        },
+        {
+            "keyword": "sabuk",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256464006",
+            "coding_display": "Nickel",
+            "text": "Alergi kontak nikel (perhiasan, sabuk, kancing logam)"
+        },
+        {
+            "keyword": "salbutamol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372897005",
+            "coding_display": "Albuterol",
+            "text": "Alergi salbutamol"
+        },
+        {
+            "keyword": "salisilat",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387458008",
+            "coding_display": "Aspirin",
+            "text": "Alergi aspirin / asetosal dan turunan salisilat"
+        },
+        {
+            "keyword": "salmon",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "227037002",
+            "coding_display": "Fish",
+            "text": "Alergi ikan (salmon, tuna, cod, tilapia)"
+        },
+        {
+            "keyword": "sanmol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387517004",
+            "coding_display": "Acetaminophen",
+            "text": "Alergi sanmol"
+        },
+        {
+            "keyword": "santagesik",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi santagesik"
+        },
+        {
+            "keyword": "santagesik, metamizol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi santagesik, metamizol"
+        },
+        {
+            "keyword": "santagesik, ranit",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi santagesik, ranit"
+        },
+        {
+            "keyword": "santagesik,asam mefenamat,paracetamol,diklofenak",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "780831000",
+            "coding_display": "Metamizole",
+            "text": "Alergi santagesik,asam mefenamat,paracetamol,diklofenak"
+        },
+        {
+            "keyword": "sapi",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226916002",
+            "coding_display": "Beef",
+            "text": "Alergi sapi"
+        },
+        {
+            "keyword": "sarung tangan",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256245006",
+            "coding_display": "Latex",
+            "text": "Alergi lateks / karet alam (sarung tangan, balon, kateter)"
+        },
+        {
+            "keyword": "seafood",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "44027008",
+            "coding_display": "Seafood",
+            "text": "Alergi seafood"
+        },
+        {
+            "keyword": "seefood",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "44027008",
+            "coding_display": "Seafood",
+            "text": "Alergi seefood"
+        },
+        {
+            "keyword": "sefadroksil",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372651006",
+            "coding_display": "Cefadroxil",
+            "text": "Alergi sefadroksil"
+        },
+        {
+            "keyword": "sefalosporin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Cephalosporin",
+            "text": "Alergi sefalosporin (cefixime, cefadroxil, ceftriaxone)"
+        },
+        {
+            "keyword": "sefiksim",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387536009",
+            "coding_display": "Cefixime",
+            "text": "Alergi sefiksim"
+        },
+        {
+            "keyword": "sefotaksim",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372704003",
+            "coding_display": "Cefotaxime",
+            "text": "Alergi sefotaksim"
+        },
+        {
+            "keyword": "selai kacang",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "406455002",
+            "coding_display": "Peanut",
+            "text": "Alergi kacang tanah dan olahannya"
+        },
+        {
+            "keyword": "sengatan",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "9104001",
+            "coding_display": "Bee venom protein",
+            "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
+        },
+        {
+            "keyword": "serbuk rumput",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116797008",
+            "coding_display": "Grass pollen",
+            "text": "Alergi serbuk sari rumput (Timothy grass, Bermuda grass)"
+        },
+        {
+            "keyword": "serbuk sari",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256259004",
+            "coding_display": "Pollen",
+            "text": "Alergi serbuk sari bunga (pollinosis / rinitis alergi musiman)"
+        },
+        {
+            "keyword": "sereal",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "89811004",
+            "coding_display": "Gluten",
+            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
+        },
+        {
+            "keyword": "sesame",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "57126000",
+            "coding_display": "Sesame seed",
+            "text": "Alergi biji wijen, minyak wijen, dan tahini"
+        },
+        {
+            "keyword": "setirizin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372523007",
+            "coding_display": "Cetirizine",
+            "text": "Alergi setirizin"
+        },
+        {
+            "keyword": "simarc",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372756006",
+            "coding_display": "Warfarin",
+            "text": "Reaksi alergi terhadap warfarin (antikoagulan oral)"
+        },
+        {
+            "keyword": "simvastatin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387584000",
+            "coding_display": "Simvastatin",
+            "text": "Alergi simvastatin"
+        },
+        {
+            "keyword": "sistenol, amoxilin, contrexin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372687004",
+            "coding_display": "Amoxicillin",
+            "text": "Alergi sistenol, amoxilin, contrexin"
+        },
+        {
+            "keyword": "sotong",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735006003",
+            "coding_display": "Squid",
+            "text": "Alergi sotong"
+        },
+        {
+            "keyword": "soy",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256349002",
+            "coding_display": "Soya bean",
+            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
+        },
+        {
+            "keyword": "steroid",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116596006",
+            "coding_display": "Glucocorticoid-containing product",
+            "text": "Alergi steroid"
+        },
+        {
+            "keyword": "sucralfat",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387387008",
+            "coding_display": "Sucralfate",
+            "text": "Alergi sucralfat"
+        },
+        {
+            "keyword": "sucralfat syr",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387387008",
+            "coding_display": "Sucralfate",
+            "text": "Alergi sucralfat syr"
+        },
+        {
+            "keyword": "sukralfat",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387387008",
+            "coding_display": "Sucralfate",
+            "text": "Alergi sukralfat"
+        },
+        {
+            "keyword": "sulfa",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372788003",
+            "coding_display": "Sulfonamide antibacterial",
+            "text": "Alergi sulfa"
+        },
+        {
+            "keyword": "sulfametoksazol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "363528007",
+            "coding_display": "Sulfonamide",
+            "text": "Alergi sulfonamida (kotrimoksazol, sulfametoksazol)"
+        },
+        {
+            "keyword": "sulfit",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256440009",
+            "coding_display": "Food preservative",
+            "text": "Alergi pengawet makanan (sulfit, benzoat, paraben)"
+        },
+        {
+            "keyword": "sulfonamida",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "363528007",
+            "coding_display": "Sulfonamide",
+            "text": "Alergi sulfonamida (kotrimoksazol, sulfametoksazol)"
+        },
+        {
+            "keyword": "sulfonamide",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372788003",
+            "coding_display": "Sulfonamide antibacterial",
+            "text": "Alergi sulfonamide"
+        },
+        {
+            "keyword": "supertetra",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372809001",
+            "coding_display": "Tetracycline",
+            "text": "Alergi supertetra"
+        },
+        {
+            "keyword": "susu",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "10827009",
+            "coding_display": "Milk protein",
+            "text": "Alergi susu"
+        },
+        {
+            "keyword": "susu kedelai",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256349002",
+            "coding_display": "Soya bean",
+            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
+        },
+        {
+            "keyword": "susu sapi",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "10827009",
+            "coding_display": "Milk protein",
+            "text": "Alergi susu sapi"
+        },
+        {
+            "keyword": "tahini",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "57126000",
+            "coding_display": "Sesame seed",
+            "text": "Alergi biji wijen, minyak wijen, dan tahini"
+        },
+        {
+            "keyword": "tahu",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226911007",
+            "coding_display": "Soybean oil",
+            "text": "Alergi tahu"
+        },
+        {
+            "keyword": "tawon",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "9104001",
+            "coding_display": "Bee venom protein",
+            "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
+        },
+        {
+            "keyword": "tegretol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372894003",
+            "coding_display": "Carbamazepine",
+            "text": "Alergi karbamazepin (antikonvulsan, stabilisator mood)"
+        },
+        {
+            "keyword": "telor",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "303300008",
+            "coding_display": "Egg protein",
+            "text": "Alergi telor"
+        },
+        {
+            "keyword": "telur",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "303300008",
+            "coding_display": "Egg protein",
+            "text": "Alergi telur"
+        },
+        {
+            "keyword": "telur ayam",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "303300008",
+            "coding_display": "Egg protein",
+            "text": "Alergi telur ayam"
+        },
+        {
+            "keyword": "telur dan ayam",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "303300008",
+            "coding_display": "Egg protein",
+            "text": "Alergi telur dan ayam"
+        },
+        {
+            "keyword": "telur, ayam",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "303300008",
+            "coding_display": "Egg protein",
+            "text": "Alergi telur, ayam"
+        },
+        {
+            "keyword": "telur, ayam, ikan",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "303300008",
+            "coding_display": "Egg protein",
+            "text": "Alergi telur, ayam, ikan"
+        },
+        {
+            "keyword": "tempe",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "226911007",
+            "coding_display": "Soybean oil",
+            "text": "Alergi tempe"
+        },
+        {
+            "keyword": "tepung",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "89811004",
+            "coding_display": "Gluten",
+            "text": "Alergi bahan gluten, khususnya ketika makan roti gandum"
+        },
+        {
+            "keyword": "terasi",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "278840001",
+            "coding_display": "Shrimp",
+            "text": "Alergi terasi"
+        },
+        {
+            "keyword": "terigu",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "412071004",
+            "coding_display": "Wheat",
+            "text": "Alergi gandum dan produk berbahan tepung terigu"
+        },
+        {
+            "keyword": "tetes mata",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "387105006",
+            "coding_display": "Chloramphenicol",
+            "text": "Alergi kloramfenikol (antibiotik spektrum luas)"
+        },
+        {
+            "keyword": "tetracycline",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372809001",
+            "coding_display": "Tetracycline",
+            "text": "Alergi tetracycline"
+        },
+        {
+            "keyword": "tetrasiklin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372809001",
+            "coding_display": "Tetracycline",
+            "text": "Alergi tetrasiklin"
+        },
+        {
+            "keyword": "tofu",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256349002",
+            "coding_display": "Soya bean",
+            "text": "Alergi kedelai dan produk kedelai (tempe, tahu, susu kedelai)"
+        },
+        {
+            "keyword": "tongkol",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735971005",
+            "coding_display": "Fish",
+            "text": "Alergi tongkol"
+        },
+        {
+            "keyword": "tramadol",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "386858008",
+            "coding_display": "Tramadol",
+            "text": "Alergi tramadol"
+        },
+        {
+            "keyword": "transfusi",
+            "category": "biologic",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116154003",
+            "coding_display": "Blood product",
+            "text": "Alergi produk darah / reaksi transfusi"
+        },
+        {
+            "keyword": "trombosit",
+            "category": "biologic",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "116154003",
+            "coding_display": "Blood product",
+            "text": "Alergi produk darah / reaksi transfusi"
+        },
+        {
+            "keyword": "tuna",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735971005",
+            "coding_display": "Fish",
+            "text": "Alergi tuna"
+        },
+        {
+            "keyword": "tungau",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "84163006",
+            "coding_display": "House dust mite",
+            "text": "Alergi tungau debu rumah (Dermatophagoides spp.)"
+        },
+        {
+            "keyword": "udang",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "278840001",
+            "coding_display": "Shrimp",
+            "text": "Alergi udang"
+        },
+        {
+            "keyword": "udang segar",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "278840001",
+            "coding_display": "Shrimp",
+            "text": "Alergi udang segar"
+        },
+        {
+            "keyword": "udara dingin",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "256234008",
+            "coding_display": "Cold air",
+            "text": "Alergi udara dingin"
+        },
+        {
+            "keyword": "vaccine",
+            "category": "biologic",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "59037007",
+            "coding_display": "Vaccine allergy",
+            "text": "Reaksi alergi terhadap vaksin berbasis telur (influenza)"
+        },
+        {
+            "keyword": "vaksin",
+            "category": "biologic",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "59037007",
+            "coding_display": "Vaccine allergy",
+            "text": "Reaksi alergi terhadap vaksin berbasis telur (influenza)"
+        },
+        {
+            "keyword": "vibramycin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372840008",
+            "coding_display": "Tetracycline",
+            "text": "Alergi tetrasiklin (antibiotik doksisiklin, minosiklin)"
+        },
+        {
+            "keyword": "vit b",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "103069003",
+            "coding_display": "Vitamin B and/or vitamin B derivative",
+            "text": "Alergi vit b"
+        },
+        {
+            "keyword": "vit d",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "18414002",
+            "coding_display": "Cholecalciferol",
+            "text": "Alergi vit d"
+        },
+        {
+            "keyword": "vitamin b",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "103069003",
+            "coding_display": "Vitamin B and/or vitamin B derivative",
+            "text": "Alergi vitamin b"
+        },
+        {
+            "keyword": "vitamin d",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "18414002",
+            "coding_display": "Cholecalciferol",
+            "text": "Alergi vitamin d"
+        },
+        {
+            "keyword": "voltaren",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "7034005",
+            "coding_display": "Diclofenac",
+            "text": "Alergi voltaren"
+        },
+        {
+            "keyword": "walnut",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "735029006",
+            "coding_display": "Tree nut",
+            "text": "Alergi kacang pohon (almond, kenari, mede, pistachio)"
+        },
+        {
+            "keyword": "warfarin",
+            "category": "medication",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "372756006",
+            "coding_display": "Warfarin",
+            "text": "Reaksi alergi terhadap warfarin (antikoagulan oral)"
+        },
+        {
+            "keyword": "wasp",
+            "category": "environment",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "9104001",
+            "coding_display": "Bee venom protein",
+            "text": "Alergi sengatan lebah dan tawon (Hymenoptera venom)"
+        },
+        {
+            "keyword": "wewangian",
+            "category": "other",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "406460000",
+            "coding_display": "Perfume",
+            "text": "Alergi parfum dan fragrans (kosmetik, deterjen pewangi)"
+        },
+        {
+            "keyword": "wheat",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "412071004",
+            "coding_display": "Wheat",
+            "text": "Alergi gandum dan produk berbahan tepung terigu"
+        },
+        {
+            "keyword": "wijen",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "57126000",
+            "coding_display": "Sesame seed",
+            "text": "Alergi biji wijen, minyak wijen, dan tahini"
+        },
+        {
+            "keyword": "yogurt",
+            "category": "food",
+            "coding_system": "http://snomed.info/sct",
+            "coding_code": "227183005",
+            "coding_display": "Milk protein",
+            "text": "Alergi protein susu sapi (susu, keju, yogurt)"
         }
     ]
 }

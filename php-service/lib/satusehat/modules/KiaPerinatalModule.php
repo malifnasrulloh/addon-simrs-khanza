@@ -55,6 +55,10 @@ final class KiaPerinatalModule implements PlaybookModuleInterface
         $this->collectKebidananAssessments($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
         $this->collectNeonatusBayi($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
         $this->collectKebidananSerialObs($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectLaporanPersalinan($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectPostpartumObservations($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectObstetriExam($noRawat, $visit, $idPasien, $patientName, $idDokter, $encRef, $routeItem);
+        $this->collectRelatedPersonBayi($noRawat, $idPasien, $routeItem);
     }
 
     private function collectUsg(
@@ -353,6 +357,229 @@ final class KiaPerinatalModule implements PlaybookModuleInterface
                 ['valueQuantity' => ['value' => $bjj, 'unit' => '{beats}/min', 'system' => 'http://unitsofmeasure.org', 'code' => '{beats}/min']]
             );
             PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|obs_keb|{$dtStr}", $obs);
+        }
+    }
+
+    private function collectLaporanPersalinan(
+        string $noRawat,
+        array $visit,
+        string $idPasien,
+        string $patientName,
+        string $idDokter,
+        string $encRef,
+        callable $routeItem
+    ): void {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT l.tanggal, l.jam, l.uraian, l.jenis_persalinan, pg.no_ktp AS petugas_ktp
+                FROM laporan_persalinan l
+                LEFT JOIN pegawai pg ON pg.nik = l.nip
+                WHERE l.no_rawat = ?
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        foreach ($rows as $row) {
+            $dtStr = trim(($row['tanggal'] ?? '') . ' ' . ($row['jam'] ?? '00:00:00'));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+            $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['petugas_ktp'] ?? '', $idDokter);
+            $jenis = trim((string) ($row['jenis_persalinan'] ?? ''));
+            $isNormal = stripos($jenis, 'spontan') !== false || stripos($jenis, 'normal') !== false;
+            $proc = [
+                'resourceType' => 'Procedure',
+                'status'       => 'completed',
+                'category'     => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => '277132007', 'display' => 'Therapeutic procedure']]],
+                'code'         => [
+                    'coding' => [[
+                        'system'  => 'http://snomed.info/sct',
+                        'code'    => $isNormal ? '177184002' : '236973005',
+                        'display' => $isNormal ? 'Normal delivery procedure' : 'Delivery procedure',
+                    ]],
+                    'text' => $jenis !== '' ? "Persalinan: {$jenis}" : 'Laporan Persalinan',
+                ],
+                'subject'         => ['reference' => "Patient/{$idPasien}", 'display' => $patientName],
+                'encounter'       => ['reference' => $encRef],
+                'performedPeriod' => ['start' => $iso, 'end' => $iso],
+                'performer'       => [['actor' => ['reference' => "Practitioner/{$perfId}"]]],
+            ];
+            if (($uraian = PlaybookHelper::cleanText($row['uraian'] ?? null)) !== null) {
+                $proc['note'] = [['text' => substr($uraian, 0, 500)]];
+            }
+            PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Procedure', 'Procedure', "{$noRawat}|persalinan|{$dtStr}", $proc);
+        }
+    }
+
+    private function collectPostpartumObservations(
+        string $noRawat,
+        array $visit,
+        string $idPasien,
+        string $patientName,
+        string $idDokter,
+        string $encRef,
+        callable $routeItem
+    ): void {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT p.*, pg.no_ktp AS petugas_ktp
+                FROM catatan_observasi_ranap_postpartum p
+                LEFT JOIN pegawai pg ON pg.nik = p.nip
+                WHERE p.no_rawat = ?
+                ORDER BY p.tgl_perawatan ASC, p.jam_rawat ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        foreach ($rows as $row) {
+            $dtStr = trim(($row['tgl_perawatan'] ?? '') . ' ' . ($row['jam_rawat'] ?? '00:00:00'));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+            $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['petugas_ktp'] ?? '', $idDokter);
+
+            foreach ([
+                'gcs'  => ['exam', 'Exam', '9269-2', 'Glasgow coma score total', 'float', '{score}', '{score}', 3.0, 15.0],
+                'hr'   => ['vital-signs', 'Vital Signs', '8867-4', 'Heart rate', 'float', 'beats/minute', '/min', 20.0, 260.0],
+                'rr'   => ['vital-signs', 'Vital Signs', '9279-1', 'Respiratory rate', 'float', 'breaths/minute', '/min', 5.0, 100.0],
+                'suhu' => ['vital-signs', 'Vital Signs', '8310-5', 'Body temperature', 'float', 'Cel', 'Cel', 30.0, 44.0],
+                'spo2' => ['vital-signs', 'Vital Signs', '59408-5', 'Oxygen saturation', 'float', '%', '%', 30.0, 100.0],
+                'tfu'  => ['exam', 'Exam', '11881-0', 'Uterus Fundal height', 'string', '', '', 0.0, 0.0],
+                'kontraksi'  => ['exam', 'Exam', '51848-0', 'Assessments', 'string', '', '', 0.0, 0.0],
+                'perdarahan' => ['exam', 'Exam', '51848-0', 'Assessments', 'string', '', '', 0.0, 0.0],
+            ] as $col => [$catCode, $catDisp, $loinc, $loincDisp, $kind, $unit, $ucum, $min, $max]) {
+                $raw = $row[$col] ?? null;
+                if ($raw === null || trim((string) $raw) === '' || trim((string) $raw) === '-') {
+                    continue;
+                }
+                if ($kind === 'float') {
+                    $v = PlaybookHelper::parsePositiveFloat($raw, $min, $max);
+                    if ($v === null) {
+                        continue;
+                    }
+                    $valField = ['valueQuantity' => ['value' => $v, 'unit' => $unit, 'system' => 'http://unitsofmeasure.org', 'code' => $ucum]];
+                } else {
+                    $txt = PlaybookHelper::cleanText($raw);
+                    if ($txt === null) {
+                        continue;
+                    }
+                    $valField = ['valueString' => substr($col === 'kontraksi' || $col === 'perdarahan' ? ucfirst($col) . ': ' . $txt : $txt, 0, 250)];
+                }
+                $obs = PlaybookHelper::buildObservation(
+                    $idPasien, $patientName, $perfId, $encRef, $catCode, $catDisp,
+                    [['system' => 'http://loinc.org', 'code' => $loinc, 'display' => $loincDisp]],
+                    $iso, $valField
+                );
+                PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|postpartum|{$dtStr}|{$col}", $obs);
+            }
+
+            if (preg_match('/^(\d{2,3})\s*\/\s*(\d{2,3})$/', trim((string) ($row['td'] ?? '')), $m)) {
+                if (($sys = PlaybookHelper::parsePositiveFloat($m[1], 40.0, 300.0)) !== null) {
+                    $obsSys = PlaybookHelper::buildObservation($idPasien, $patientName, $perfId, $encRef, 'vital-signs', 'Vital Signs', [['system' => 'http://loinc.org', 'code' => '8480-6', 'display' => 'Systolic blood pressure']], $iso, ['valueQuantity' => ['value' => $sys, 'unit' => 'mmHg', 'system' => 'http://unitsofmeasure.org', 'code' => 'mm[Hg]']]);
+                    PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|postpartum|{$dtStr}|td_sys", $obsSys);
+                }
+                if (($dia = PlaybookHelper::parsePositiveFloat($m[2], 20.0, 200.0)) !== null) {
+                    $obsDia = PlaybookHelper::buildObservation($idPasien, $patientName, $perfId, $encRef, 'vital-signs', 'Vital Signs', [['system' => 'http://loinc.org', 'code' => '8462-4', 'display' => 'Diastolic blood pressure']], $iso, ['valueQuantity' => ['value' => $dia, 'unit' => 'mmHg', 'system' => 'http://unitsofmeasure.org', 'code' => 'mm[Hg]']]);
+                    PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|postpartum|{$dtStr}|td_dia", $obsDia);
+                }
+            }
+        }
+    }
+
+    private function collectObstetriExam(
+        string $noRawat,
+        array $visit,
+        string $idPasien,
+        string $patientName,
+        string $idDokter,
+        string $encRef,
+        callable $routeItem
+    ): void {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT tgl_perawatan, jam_rawat, tinggi_uteri, janin, letak, panggul, denyut, kontraksi, pembukaan, penurunan, ketuban
+                FROM pemeriksaan_obstetri_ranap
+                WHERE no_rawat = ?
+                ORDER BY tgl_perawatan ASC, jam_rawat ASC
+            ");
+            $st->execute([$noRawat]);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+
+        foreach ($rows as $row) {
+            $dtStr = trim(($row['tgl_perawatan'] ?? '') . ' ' . ($row['jam_rawat'] ?? '00:00:00'));
+            $iso = PlaybookHelper::toUtcIso($dtStr, $visit['tgl_registrasi'] ?? null);
+
+            $tfu = PlaybookHelper::parsePositiveFloat($row['tinggi_uteri'] ?? null, 5.0, 60.0);
+            if ($tfu !== null) {
+                $obsTfu = PlaybookHelper::buildObservation($idPasien, $patientName, $idDokter, $encRef, 'exam', 'Exam', [['system' => 'http://loinc.org', 'code' => '11881-0', 'display' => 'Uterus Fundal height']], $iso, ['valueQuantity' => ['value' => $tfu, 'unit' => 'cm', 'system' => 'http://unitsofmeasure.org', 'code' => 'cm']]);
+                PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|obstetri|{$dtStr}|tinggi_uteri", $obsTfu);
+            }
+            $djj = PlaybookHelper::parsePositiveFloat($row['denyut'] ?? null, 60.0, 220.0);
+            if ($djj !== null) {
+                $obsDjj = PlaybookHelper::buildObservation($idPasien, $patientName, $idDokter, $encRef, 'exam', 'Exam', [['system' => 'http://loinc.org', 'code' => '55283-6', 'display' => 'Fetal Heart rate']], $iso, ['valueQuantity' => ['value' => $djj, 'unit' => '{beats}/min', 'system' => 'http://unitsofmeasure.org', 'code' => '{beats}/min']]);
+                PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|obstetri|{$dtStr}|denyut", $obsDjj);
+            }
+            if (($pemb = PlaybookHelper::cleanText($row['pembukaan'] ?? null)) !== null) {
+                $obsPemb = PlaybookHelper::buildObservation($idPasien, $patientName, $idDokter, $encRef, 'exam', 'Exam', [['system' => 'http://loinc.org', 'code' => '11876-0', 'display' => 'Cervix dilatation']], $iso, ['valueString' => $pemb]);
+                PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|obstetri|{$dtStr}|pembukaan", $obsPemb);
+            }
+            $presentasi = implode(' | ', array_filter([
+                ($j = PlaybookHelper::cleanText($row['janin'] ?? null)) ? "Janin: {$j}" : null,
+                ($l = PlaybookHelper::cleanText($row['letak'] ?? null)) ? "Letak: {$l}" : null,
+                ($p = PlaybookHelper::cleanText($row['penurunan'] ?? null)) ? "Penurunan: {$p}" : null,
+            ]));
+            if ($presentasi !== '') {
+                $obsPres = PlaybookHelper::buildObservation($idPasien, $patientName, $idDokter, $encRef, 'exam', 'Exam', [['system' => 'http://loinc.org', 'code' => '51848-0', 'display' => 'Assessments']], $iso, ['valueString' => substr($presentasi, 0, 250)]);
+                PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|obstetri|{$dtStr}|presentasi", $obsPres);
+            }
+        }
+    }
+
+    private function collectRelatedPersonBayi(string $noRawat, string $idPasien, callable $routeItem): void
+    {
+        try {
+            $st = $this->mysql->prepare("
+                SELECT p.nm_ibu, p.alamat, p.no_tlp, pb.nama_ayah
+                FROM reg_periksa rp
+                INNER JOIN pasien p ON p.no_rkm_medis = rp.no_rkm_medis
+                INNER JOIN pasien_bayi pb ON pb.no_rkm_medis = rp.no_rkm_medis
+                WHERE rp.no_rawat = ?
+                LIMIT 1
+            ");
+            $st->execute([$noRawat]);
+            $row = $st->fetch(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return;
+        }
+        if (!$row) {
+            return;
+        }
+
+        if (($ibu = PlaybookHelper::cleanText($row['nm_ibu'] ?? null)) !== null) {
+            $rel = [
+                'resourceType' => 'RelatedPerson',
+                'meta'         => ['profile' => ['https://fhir.kemkes.go.id/r4/StructureDefinition/RelatedPerson']],
+                'active'       => true,
+                'relationship' => [[
+                    'coding' => [[
+                        'system'  => 'http://terminology.hl7.org/CodeSystem/v3-RoleCode',
+                        'code'    => 'NMTH',
+                        'display' => 'natural mother',
+                    ]],
+                    'text' => 'Natural Mother',
+                ]],
+                'patient' => ['reference' => "Patient/{$idPasien}"],
+                'name'    => [['use' => 'official', 'text' => $ibu]],
+            ];
+            if (($tlp = PlaybookHelper::cleanText($row['no_tlp'] ?? null)) !== null) {
+                $rel['telecom'] = [['system' => 'phone', 'value' => $tlp, 'use' => 'mobile']];
+            }
+            PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'RelatedPerson', 'RelatedPerson', "{$noRawat}|relatedperson|mother", $rel);
         }
     }
 }

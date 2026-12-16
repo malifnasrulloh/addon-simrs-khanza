@@ -146,7 +146,7 @@ final class PlaybookHelper
         string $localKey,
         array $payload
     ): void {
-        $existingId = $stateStore->getModuleResourceId($moduleKey, $localKey) ?? '';
+        $existingId = $stateStore->getModuleResourceId($moduleKey, $localKey, $fhirType) ?? '';
         $persistKeys = self::sqlitePersistKeys($moduleKey, $localKey, $fhirType);
 
         if ($existingId !== '') {

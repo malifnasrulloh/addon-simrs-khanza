@@ -48,16 +48,9 @@ class SatuSehatAllergyDictionary
         $cleanedDictionary = [];
         $hasChanges = false;
 
-        $negatives = [
-            '', '-', 'tidakada', 'tidakadaalergi', 'tidak', 'tak', 'nihil', 
-            'negatif', 'none', 'noallergy', 'normal'
-        ];
-
         foreach ($this->dictionary as $entry) {
-            $kw = isset($entry['keyword']) ? trim(preg_replace('/\s+/', ' ', strtolower($entry['keyword']))) : '';
-            $cleanedKw = trim(preg_replace('/[^a-z0-9]/', '', $kw));
-
-            if ($kw === '' || $kw === '-' || in_array($kw, ['tidak', 'tak', 'nihil', 'negatif', 'none', 'no allergy', 'normal']) || in_array($cleanedKw, $negatives)) {
+            $kw = isset($entry['keyword']) ? trim(preg_replace('/\s+/', ' ', strtolower((string) $entry['keyword']))) : '';
+            if (self::isNegativeText($kw)) {
                 $hasChanges = true;
                 continue;
             }
@@ -80,19 +73,44 @@ class SatuSehatAllergyDictionary
         }
     }
 
+    public static function isNegativeText(string $keyword): bool
+    {
+        $normalized = trim(preg_replace('/\s+/', ' ', strtolower($keyword)) ?? '');
+        $cleaned = trim(preg_replace('/[^a-z0-9]/', '', $normalized) ?? '');
+        $negatives = [
+            '', '-', '0', 'tidakada', 'tidakadaalergi', 'tdkada', 'tdkadaalergi',
+            'tidakadariwayatalergi', 'tidkaada', 'tidaada', 'tdakada', 'tdiakada',
+            'tidak', 'tdk', 'tak', 'nihil', 'disangkal', 'non', 'nonalergi',
+            'negatif', 'negative', 'none', 'noallergy', 'noknownallergy', 'normal',
+        ];
+        if (
+            $normalized === '' || $normalized === '-' || $normalized === '0'
+            || in_array($cleaned, $negatives, true)
+            || preg_match('/^(?:tidak|tidka|tida|tdak|tdiak|tdk|tak)(?:\s+(?:ada|punya|diketahui))?(?:\s+riwayat)?(?:\s+alergi.*)?$/i', $normalized) === 1
+            || preg_match('/^(?:nihil|disangkal|negatif|non(?:\s+alergi)?)(?:\b.*)?$/i', $normalized) === 1
+        ) {
+            return true;
+        }
+        return false;
+    }
+
+    public static function isSendable(array $entry): bool
+    {
+        $code = trim((string) ($entry['coding_code'] ?? ''));
+        $sys  = trim((string) ($entry['coding_system'] ?? ''));
+        return $code !== ''
+            && strtolower($code) !== 'unknown'
+            && $code !== '-'
+            && preg_match('/^\d{5,18}$/', $code) === 1
+            && $sys !== '';
+    }
+
     public function lookup(string $keyword): array
     {
         // Normalize keyword (remove newlines, tabs, and lowercase)
-        $normalized = trim(preg_replace('/\s+/', ' ', strtolower($keyword)));
+        $normalized = trim(preg_replace('/\s+/', ' ', strtolower($keyword)) ?? '');
 
-        // Handle empty, non-alphanumeric, or Indonesian negative indicators
-        $cleaned = trim(preg_replace('/[^a-z0-9]/', '', $normalized));
-        $negatives = [
-            '', '-', 'tidakada', 'tidakadaalergi', 'tidak', 'tak', 'nihil', 
-            'negatif', 'none', 'noallergy', 'normal'
-        ];
-
-        if ($normalized === '' || $normalized === '-' || in_array($normalized, ['tidak', 'tak', 'nihil', 'negatif', 'none', 'no allergy', 'normal']) || in_array($cleaned, $negatives)) {
+        if (self::isNegativeText($normalized)) {
             return [
                 'category'       => 'environment',
                 'coding_system'  => 'http://snomed.info/sct',
