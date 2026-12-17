@@ -1969,6 +1969,36 @@ class SatuSehatPayloadBuilder
             $valIdentifier .= '-' . $noRacik;
         }
 
+        $rawDoseSys = isset($p['denominator_system']) && trim((string) $p['denominator_system']) !== ''
+            ? trim((string) $p['denominator_system'])
+            : 'http://unitsofmeasure.org';
+        $sanitizedDoseQty = self::sanitizeUcum([
+            'value'  => $signa1,
+            'unit'   => isset($p['denominator_code']) ? trim($p['denominator_code']) : null,
+            'system' => $rawDoseSys,
+            'code'   => isset($p['denominator_code']) ? trim($p['denominator_code']) : null,
+        ]);
+
+        $dosageItem = [
+            'text'   => $aturan,
+            'timing' => [
+                'repeat' => [
+                    'frequency'  => max(1, (int) round($signa2)),
+                    'period'     => 1,
+                    'periodUnit' => 'd'
+                ]
+            ],
+            'route' => self::sanitizeRoute($p) ?: [],
+        ];
+        // SATUSEHAT rejects http://unitsofmeasure.org in MedicationStatement.doseQuantity (RuleNumber: 10480)
+        // while accepting v3-orderableDrugForm (TAB/CAP) or omitting doseAndRate per Postman 01/02/03/53.
+        if (
+            ($sanitizedDoseQty['system'] ?? '') === 'http://terminology.hl7.org/CodeSystem/v3-orderableDrugForm'
+            && trim((string) ($sanitizedDoseQty['code'] ?? '')) !== ''
+        ) {
+            $dosageItem['doseAndRate'] = [['doseQuantity' => $sanitizedDoseQty]];
+        }
+
         $payload = [
             'resourceType' => 'MedicationStatement',
             'identifier' => [
@@ -2001,36 +2031,7 @@ class SatuSehatPayloadBuilder
                 'reference' => 'Patient/' . $idPasien,
                 'display'   => $p['nm_pasien']
             ],
-            'dosage' => [
-                [
-                    'text'   => $aturan,
-                    'timing' => [
-                        'repeat' => [
-                            'frequency'  => max(1, (int) round($signa2)),
-                            'period'     => 1,
-                            'periodUnit' => 'd'
-                        ]
-                    ],
-                    'route' => self::sanitizeRoute($p) ?: [],
-                    'doseAndRate' => [
-                        [
-                            'doseQuantity' => self::sanitizeUcum([
-                                'value'  => $signa1,
-                                'unit'   => isset($p['denominator_code']) ? trim($p['denominator_code']) : null,
-                                // system must be present when code is present
-                                // (RuleNumber 10480 rejects a missing/empty
-                                // system — the earlier "intentionally null"
-                                // workaround was the actual cause of the
-                                // 512-record infinite retry loop).
-                                'system' => isset($p['denominator_system']) && trim((string) $p['denominator_system']) !== ''
-                                    ? trim((string) $p['denominator_system'])
-                                    : 'http://unitsofmeasure.org',
-                                'code'   => isset($p['denominator_code']) ? trim($p['denominator_code']) : null
-                            ])
-                        ]
-                    ]
-                ]
-            ],
+            'dosage' => [$dosageItem],
             'dateAsserted' => $dateAsserted,
             'informationSource' => [
                 'reference' => 'Patient/' . $idPasien,

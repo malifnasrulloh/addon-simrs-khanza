@@ -197,15 +197,61 @@ final class VisitBundleBuilder
             ];
         }
 
-        // 5. Rewrite internal cross-resource references to urn:uuid:...
+        // 5. Rewrite internal cross-resource references (urn:uuid:... or existing single-parent IDs)
         foreach ($entries as $i => &$entry) {
             $ctxKeys = $entryMetas[$i]['persist_keys']['keys'] ?? [];
             if (!is_array($ctxKeys)) {
                 $ctxKeys = [];
             }
-            self::rewriteRefs($entry['resource'], $registry, $ctxKeys, $warnings);
+            self::rewriteRefs($entry['resource'], $registry, $ctxKeys, $warnings, $existingParentIds);
         }
         unset($entry);
+
+        // 6. Post-rewrite safety gate: hold entries still carrying trailing "/" or "/-"
+        // references (e.g. Observation/, ImagingStudy/-, Specimen/) and cascade dependents
+        $danglingUrls = [];
+        $refItemByUrl = [];
+        foreach ($entries as $i => $entry) {
+            $url = (string) ($entry['fullUrl'] ?? '');
+            $refItemByUrl[$url] = $i;
+            if (($badRef = self::findDanglingReference($entry['resource'] ?? [])) !== null) {
+                $danglingUrls[$url] = "dangling_or_dash_reference:{$badRef}";
+            }
+        }
+        if ($danglingUrls !== []) {
+            $changed = true;
+            while ($changed) {
+                $changed = false;
+                foreach ($entries as $entry) {
+                    $url = (string) ($entry['fullUrl'] ?? '');
+                    if (isset($danglingUrls[$url])) {
+                        continue;
+                    }
+                    if (self::referencesAnyUrl($entry['resource'] ?? [], $danglingUrls)) {
+                        $danglingUrls[$url] = 'held:parent_dangling_reference';
+                        $changed = true;
+                    }
+                }
+            }
+            $cleanEntries = [];
+            $cleanMetas = [];
+            foreach ($entries as $i => $entry) {
+                $url = (string) ($entry['fullUrl'] ?? '');
+                if (isset($danglingUrls[$url])) {
+                    $m = $entryMetas[$i];
+                    $held[] = [
+                        'item'   => ['resource_type' => $m['resource_type'], 'local_key' => $m['local_key'], 'payload' => $entry['resource']],
+                        'reason' => $danglingUrls[$url],
+                    ];
+                    $warnings[] = "{$m['resource_type']} ({$m['local_key']}): {$danglingUrls[$url]}";
+                } else {
+                    $cleanEntries[] = $entry;
+                    $cleanMetas[] = $entryMetas[$i];
+                }
+            }
+            $entries = $cleanEntries;
+            $entryMetas = $cleanMetas;
+        }
 
         return [
             'bundle' => [
@@ -240,11 +286,16 @@ final class VisitBundleBuilder
         return $built;
     }
 
-    private static function rewriteRefs(array &$node, BundleReferenceRegistry $registry, array $contextKeys, array &$warnings): void
-    {
+    private static function rewriteRefs(
+        array &$node,
+        BundleReferenceRegistry $registry,
+        array $contextKeys,
+        array &$warnings,
+        array $existingParentIds = []
+    ): void {
         foreach ($node as $key => &$value) {
             if (is_array($value)) {
-                self::rewriteRefs($value, $registry, $contextKeys, $warnings);
+                self::rewriteRefs($value, $registry, $contextKeys, $warnings, $existingParentIds);
             } elseif (is_string($value) && $key === 'reference') {
                 if (preg_match('#^([A-Za-z]+)/(.*)$#', $value, $m)) {
                     $type = $m[1];
@@ -266,11 +317,50 @@ final class VisitBundleBuilder
                         } else {
                             $warnings[] = "{$type}/ tidak dapat dicocokkan ke entri bundle";
                         }
+                    } elseif (
+                        ($id === '' || $id === '-')
+                        && in_array($type, ['Encounter', 'EpisodeOfCare'], true)
+                        && !empty($existingParentIds[$type])
+                        && trim((string) $existingParentIds[$type]) !== '-'
+                    ) {
+                        $value = "{$type}/" . trim((string) $existingParentIds[$type]);
                     }
                 }
             }
         }
         unset($value);
+    }
+
+    private static function findDanglingReference(mixed $node): ?string
+    {
+        if (!is_array($node)) {
+            return null;
+        }
+        foreach ($node as $k => $v) {
+            if ($k === 'reference' && is_string($v) && preg_match('#^[A-Za-z]+/[-\s]*$#', trim($v)) === 1) {
+                return trim($v);
+            }
+            if (is_array($v) && ($found = self::findDanglingReference($v)) !== null) {
+                return $found;
+            }
+        }
+        return null;
+    }
+
+    private static function referencesAnyUrl(mixed $node, array $urlMap): bool
+    {
+        if (!is_array($node)) {
+            return false;
+        }
+        foreach ($node as $k => $v) {
+            if ($k === 'reference' && is_string($v) && isset($urlMap[$v])) {
+                return true;
+            }
+            if (is_array($v) && self::referencesAnyUrl($v, $urlMap)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static function genUuid(): string

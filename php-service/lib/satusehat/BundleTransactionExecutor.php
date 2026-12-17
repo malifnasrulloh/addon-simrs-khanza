@@ -133,18 +133,42 @@ final class BundleTransactionExecutor
                 continue;
             }
 
-            // HTTP 400/422: OperationOutcome isolation + 1 clean retry or chunk fallback
+            // HTTP 400/422: OperationOutcome isolation + duplicate recovery + 1 clean retry or chunk fallback
             if (in_array($code, [400, 422], true)) {
-                $badIndices = self::extractFailingIndices($res['data'] ?? []);
+                $issuesByIdx = self::extractFailingIssuesByIndex($res['data'] ?? []);
+                $badIndices = array_keys($issuesByIdx);
                 if ($badIndices !== []) {
                     $badFullUrls = [];
-                    $errState = $this->classifyFailureState($res);
-                    $errMsg = SatuSehatClient::extractErrorMsg($res);
                     foreach ($badIndices as $idx) {
                         if (isset($chunkMetas[$idx], $chunkEntries[$idx])) {
                             $m = $chunkMetas[$idx];
-                            $this->stateStore->markEntryFailure($m['resource_type'], $m['local_key'], $errState, $errMsg);
+                            $entryPayload = $chunkEntries[$idx]['resource'] ?? [];
+                            $fhirType = (string) ($m['fhir_type'] ?? ($entryPayload['resourceType'] ?? ''));
                             $badUrl = (string) ($chunkEntries[$idx]['fullUrl'] ?? '');
+                            $errState = $issuesByIdx[$idx]['state'] ?? $this->classifyFailureState($res);
+                            $errMsg = $issuesByIdx[$idx]['reason'] ?? SatuSehatClient::extractErrorMsg($res);
+
+                            // Recover pre-existing duplicate parent (e.g., Device 20002) inline so
+                            // downstream children (DeviceUseStatement in later chunks) still succeed.
+                            if ($errState === 'duplicate_remote' && is_array($entryPayload) && $fhirType !== '') {
+                                $recoveredId = $this->tryRecoverDuplicateByIdentifier($fhirType, $entryPayload);
+                                if ($recoveredId !== null) {
+                                    if ($badUrl !== '') {
+                                        $resolvedByUuid[$badUrl] = "{$fhirType}/{$recoveredId}";
+                                        $badFullUrls[$badUrl] = true; // Prune redundant POST from clean retry, do NOT hold children!
+                                    }
+                                    if (!empty($m['persist_keys'])) {
+                                        $this->persistId($m['persist_keys'], $recoveredId);
+                                    }
+                                    if (!empty($m['canonical_hash'])) {
+                                        $this->stateStore->savePayloadHash($m['resource_type'], $m['local_key'], $m['canonical_hash'], 'synced');
+                                    }
+                                    $totalSent++;
+                                    continue;
+                                }
+                            }
+
+                            $this->stateStore->markEntryFailure($m['resource_type'], $m['local_key'], $errState, $errMsg);
                             if ($badUrl !== '') {
                                 $badFullUrls[$badUrl] = true;
                                 $heldFullUrls[$badUrl] = true;
@@ -153,7 +177,17 @@ final class BundleTransactionExecutor
                         }
                     }
 
-                    [$cleanEntries, $cleanMetas] = $this->pruneBadEntries($chunkEntries, $chunkMetas, $badFullUrls);
+                    // Rewrite any urn:uuid whose duplicate parent was just recovered before pruning unrecovered failures
+                    if ($resolvedByUuid !== []) {
+                        foreach ($chunkEntries as &$ce) {
+                            $dummy = false;
+                            $ce['resource'] = self::rewriteUuidMap($ce['resource'], $resolvedByUuid, $dummy);
+                        }
+                        unset($ce);
+                    }
+
+                    // Prune only genuinely failed entries (where $heldFullUrls was set); recovered duplicates leave children untouched
+                    [$cleanEntries, $cleanMetas] = $this->pruneBadEntriesWithHeld($chunkEntries, $chunkMetas, $badFullUrls, $heldFullUrls);
                     $keptUrls = [];
                     foreach ($cleanEntries as $ke) {
                         if (!empty($ke['fullUrl'])) {
@@ -437,18 +471,28 @@ final class BundleTransactionExecutor
     }
 
     /**
-     * Extract Bundle.entry[N] indices from OperationOutcome.
+     * Extract Bundle.entry[N] indices mapped to each entry's specific failure state & diagnostics.
      *
-     * @return list<int>
+     * Handles both direct `Bundle.entry[N]` issues and SATUSEHAT's paired pattern where an
+     * unindexed root issue (e.g. Rule 10480 on `MedicationStatement.dosage[...]`) is followed
+     * by a wrapper issue referencing `Bundle.entry[N]` with `RuleNumber: 20013` ("due to previous error").
+     *
+     * @return array<int, array{state:string, reason:string}>
      */
-    public static function extractFailingIndices(array $data): array
+    public static function extractFailingIssuesByIndex(array $data): array
     {
-        $indices = [];
         $issues = $data['issue'] ?? [];
         if (!is_array($issues)) {
             return [];
         }
+
+        $result = [];
+        $lastUnindexed = null;
         foreach ($issues as $issue) {
+            if (!is_array($issue)) {
+                continue;
+            }
+            $msg = trim((string) ($issue['details']['text'] ?? ($issue['diagnostics'] ?? 'Unknown error')));
             $candidates = [];
             if (!empty($issue['expression']) && is_array($issue['expression'])) {
                 $candidates = array_merge($candidates, $issue['expression']);
@@ -456,21 +500,93 @@ final class BundleTransactionExecutor
             if (!empty($issue['location']) && is_array($issue['location'])) {
                 $candidates = array_merge($candidates, $issue['location']);
             }
-            if (!empty($issue['diagnostics']) && is_string($issue['diagnostics'])) {
-                $candidates[] = $issue['diagnostics'];
-            }
-            if (!empty($issue['details']['text']) && is_string($issue['details']['text'])) {
-                $candidates[] = $issue['details']['text'];
-            }
+            $candidates[] = (string) ($issue['diagnostics'] ?? '');
+            $candidates[] = (string) ($issue['details']['text'] ?? '');
+
+            $foundIdx = [];
             foreach ($candidates as $text) {
                 if (is_string($text) && preg_match_all('/(?:Bundle\.)?entry\[(\d+)\]/i', $text, $m)) {
-                    foreach ($m[1] as $idx) {
-                        $indices[(int) $idx] = (int) $idx;
+                    foreach ($m[1] as $rawIdx) {
+                        $foundIdx[(int) $rawIdx] = (int) $rawIdx;
                     }
                 }
             }
+
+            if ($foundIdx === []) {
+                $lastUnindexed = ['state' => self::classifyMessageState($msg), 'reason' => $msg];
+                continue;
+            }
+
+            // If wrapper issue is purely "due to previous error (RuleNumber: 20013)", inherit preceding unindexed root cause
+            $effectiveMsg = $msg;
+            if (
+                $lastUnindexed !== null
+                && (str_contains($msg, 'due to previous error') || str_contains($msg, 'RuleNumber: 20013'))
+            ) {
+                $effectiveMsg = $lastUnindexed['reason'];
+                $state = $lastUnindexed['state'];
+            } else {
+                $state = self::classifyMessageState($effectiveMsg);
+            }
+            $lastUnindexed = null;
+
+            foreach ($foundIdx as $idx) {
+                if (!isset($result[$idx])) {
+                    $result[$idx] = ['state' => $state, 'reason' => $effectiveMsg];
+                }
+            }
         }
-        return array_values($indices);
+        return $result;
+    }
+
+    /**
+     * Extract Bundle.entry[N] indices from OperationOutcome.
+     *
+     * @return list<int>
+     */
+    public static function extractFailingIndices(array $data): array
+    {
+        return array_keys(self::extractFailingIssuesByIndex($data));
+    }
+
+    private static function classifyMessageState(string $msg): string
+    {
+        $classified = SatuSehatClient::classifyError(['code' => 400, 'data' => ['issue' => [['details' => ['text' => $msg]]]]]);
+        return match ($classified) {
+            'duplicate'                                    => 'duplicate_remote',
+            'invalid_code', 'failed_rule', 'privacy_error' => $classified,
+            default                                        => 'invalid_code',
+        };
+    }
+
+    private function pruneBadEntriesWithHeld(array $entries, array $metas, array $dropUrls, array $cascadeUrls): array
+    {
+        $held = $cascadeUrls;
+        $changed = true;
+        while ($changed) {
+            $changed = false;
+            foreach ($entries as $entry) {
+                $url = (string) ($entry['fullUrl'] ?? '');
+                if (isset($held[$url]) || isset($dropUrls[$url])) {
+                    continue;
+                }
+                if (self::referencesAny($entry['resource'] ?? [], $held)) {
+                    $held[$url] = true;
+                    $changed = true;
+                }
+            }
+        }
+
+        $cleanEntries = [];
+        $cleanMetas = [];
+        foreach ($entries as $i => $entry) {
+            $url = (string) ($entry['fullUrl'] ?? '');
+            if (!isset($dropUrls[$url]) && !isset($held[$url])) {
+                $cleanEntries[] = $entry;
+                $cleanMetas[] = $metas[$i];
+            }
+        }
+        return [$cleanEntries, $cleanMetas];
     }
 
     private function classifyFailureState(array $res): string

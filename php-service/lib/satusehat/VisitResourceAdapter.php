@@ -1139,11 +1139,13 @@ final class VisitResourceAdapter
                     WHERE pl.no_rawat = ? AND sml.code IS NOT NULL
                 ");
                 $stOb->execute([$noRawat]);
+                $emittedLabObsKeys = [];
                 foreach ($stOb->fetchAll(PDO::FETCH_ASSOC) as $row) {
                     $obId = trim((string) ($row['id_observation'] ?? ''));
                     $ctx = array_merge($visit, $row);
                     $p = SatuSehatPayloadBuilder::observationLab($ctx, $idPasien, $idDokter, $this->config->orgId, $obId);
                     $lk = "{$row['noorder']}|{$row['kd_jenis_prw']}|{$row['id_template']}";
+                    $emittedLabObsKeys[$lk] = true;
                     $routeItem('Observation', $lk, $obId, [
                         'table' => $t['obs'], 'id_col' => 'id_observation',
                         'keys'  => ['noorder' => $row['noorder'], 'kd_jenis_prw' => $row['kd_jenis_prw'], 'id_template' => $row['id_template']],
@@ -1175,10 +1177,15 @@ final class VisitResourceAdapter
                 ");
                 $stDr->execute([$noRawat]);
                 foreach ($stDr->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                    $lk = "{$row['noorder']}|{$row['kd_jenis_prw']}|{$row['id_template']}";
+                    $obsRefId = trim((string) ($row['id_observation'] ?? ''));
+                    if (($obsRefId === '' || $obsRefId === '-') && !isset($emittedLabObsKeys[$lk])) {
+                        $warnings[] = "DiagnosticReport lab ({$lk}): Observation hasil belum ada";
+                        continue;
+                    }
                     $drId = trim((string) ($row['id_diagnosticreport'] ?? ''));
                     $ctx = array_merge($visit, $row);
                     $p = SatuSehatPayloadBuilder::diagnosticReportLab($ctx, $idPasien, $idDokter, $this->config->orgId, $drId);
-                    $lk = "{$row['noorder']}|{$row['kd_jenis_prw']}|{$row['id_template']}";
                     $routeItem('DiagnosticReport', $lk, $drId, [
                         'table' => $t['dr'], 'id_col' => 'id_diagnosticreport',
                         'keys'  => ['noorder' => $row['noorder'], 'kd_jenis_prw' => $row['kd_jenis_prw'], 'id_template' => $row['id_template']],
@@ -1271,7 +1278,8 @@ final class VisitResourceAdapter
             ");
             $stRadObs->execute([$noRawat]);
             foreach ($stRadObs->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                if (trim((string) ($row['id_imaging'] ?? '')) === '') {
+                $imgId = trim((string) ($row['id_imaging'] ?? ''));
+                if ($imgId === '' || $imgId === '-') {
                     $warnings[] = "Observation radiologi ({$row['noorder']}/{$row['kd_jenis_prw']}): ImagingStudy belum ada";
                     continue;
                 }
@@ -1310,7 +1318,8 @@ final class VisitResourceAdapter
             ");
             $stRadDr->execute([$noRawat]);
             foreach ($stRadDr->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                if (trim((string) ($row['id_imaging'] ?? '')) === '') {
+                $imgId = trim((string) ($row['id_imaging'] ?? ''));
+                if ($imgId === '' || $imgId === '-') {
                     $warnings[] = "DiagnosticReport radiologi ({$row['noorder']}/{$row['kd_jenis_prw']}): ImagingStudy belum ada";
                     continue;
                 }
