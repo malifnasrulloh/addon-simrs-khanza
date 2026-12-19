@@ -305,14 +305,20 @@ class QueueProcessor
                 continue;
             }
 
-            $matched = $this->findMatchingBpjsBooking($p, '', true);
+            $matched = $this->findMatchingBpjsBooking($p, '', true, true);
             if (!$matched || empty($matched['kodebooking'])) {
                 $this->unregisteredCancelled[$noRawat] = true;
-                $this->log->debug("[BLOCK 2] {$noRawat}: cancelled in SIMRS but not found on BPJS — clean skip (never /antrean/add)");
+                $this->log->debug("[BLOCK 2] {$noRawat}: cancelled in SIMRS but not found on BPJS (strict poli match) — clean skip (never /antrean/add)");
                 continue;
             }
 
             $kb = (string) $matched['kodebooking'];
+            if ($this->db->isBookingOwnedByActiveVisit($kb, $noRawat)) {
+                $this->unregisteredCancelled[$noRawat] = true;
+                $this->log->warning("[BLOCK 2] {$noRawat} ({$kb}): matched BPJS booking is owned by another active SIMRS visit — skipping cancellation to prevent cross-visit collision");
+                continue;
+            }
+
             $serviceDate = !empty($matched['tanggal']) ? (string) $matched['tanggal'] : (string) $p['tgl_registrasi'];
             $waktuStr = $serviceDate . ' ' . ($p['jam_reg'] ?? '12:00:00');
 
@@ -842,19 +848,43 @@ class QueueProcessor
     /**
      * Resolve Task 3 anchor timestamp in hybrid mode.
      * - JKN (BPJ): requires printed SEP (hasSep=true) AND valid check-in timestamp (referensi_mobilejkn_bpjs.validasi).
+     *   After grace period ($allowPastGraceFallback=true) with complete clinical evidence (SEP + pemeriksaan_ralan + stts=Sudah),
+     *   falls back to pemeriksaan_ralan - 10 minutes on the service date.
      * - Non-JKN: uses reg_periksa tgl_registrasi + jam_reg.
      */
-    public static function resolveHybridTask3Anchor(array $patient, bool $isJkn, bool $hasSep): ?string
-    {
+    public static function resolveHybridTask3Anchor(
+        array  $patient,
+        bool   $isJkn,
+        bool   $hasSep,
+        bool   $allowPastGraceFallback = false,
+        string $earliestPemeriksaan = ''
+    ): ?string {
         if ($isJkn) {
             if (!$hasSep) {
                 return null;
             }
             $validasi = trim((string) ($patient['validasi'] ?? ''));
-            if ($validasi === '' || str_starts_with($validasi, '0000')) {
-                return null;
+            if ($validasi !== '' && !str_starts_with($validasi, '0000')) {
+                return substr($validasi, 0, 19);
             }
-            return substr($validasi, 0, 19);
+            if ($allowPastGraceFallback && $earliestPemeriksaan !== '' && !str_starts_with($earliestPemeriksaan, '0000')) {
+                $tgl = trim((string) (!empty($patient['tanggalperiksa']) ? $patient['tanggalperiksa'] : ($patient['tgl_registrasi'] ?? '')));
+                if ($tgl !== '' && !str_starts_with($tgl, '0000')) {
+                    $pemTs = strtotime($earliestPemeriksaan);
+                    if ($pemTs !== false) {
+                        if (date('Y-m-d', $pemTs) !== $tgl) {
+                            $pemTs = strtotime("{$tgl} " . date('H:i:s', $pemTs)) ?: $pemTs;
+                        }
+                        $dayStart = strtotime("{$tgl} 00:00:00") ?: $pemTs;
+                        $t3Ts = max($dayStart + 180, $pemTs - 600);
+                        if ($t3Ts >= $pemTs) {
+                            $t3Ts = max($dayStart, $pemTs - 60);
+                        }
+                        return date('Y-m-d H:i:s', $t3Ts);
+                    }
+                }
+            }
+            return null;
         }
 
         $tgl = trim((string) (!empty($patient['tanggalperiksa']) ? $patient['tanggalperiksa'] : ($patient['tgl_registrasi'] ?? '')));
@@ -1000,7 +1030,7 @@ class QueueProcessor
                 $refreshedDates[$tgl] = true;
             }
 
-            $matched = $this->findMatchingBpjsBooking($f, (string) ($f['nomorreferensi'] ?? ''));
+            $matched = $this->findMatchingBpjsBooking($f, (string) ($f['nomorreferensi'] ?? ''), false, true);
             $recoveredKb = (!empty($matched['kodebooking'])) ? (string) $matched['kodebooking'] : '';
 
             if ($recoveredKb === '') {
@@ -1146,10 +1176,14 @@ class QueueProcessor
         $waktu3Str = $state['waktu_3'] ?? '';
         if (empty($waktu3Str)) {
             if ($isHybrid) {
-                $anchor3 = self::resolveHybridTask3Anchor($patient, $isJkn, $hasSep);
+                $allowFallback = $pastGrace && $hasSep && !empty($realEvents['4']) && (($patient['stts'] ?? '') === 'Sudah');
+                $anchor3 = self::resolveHybridTask3Anchor($patient, $isJkn, $hasSep, $allowFallback, (string) ($realEvents['4'] ?? ''));
                 if ($anchor3 === null) {
                     $this->log->debug("[{$label}] {$noRawat} TaskID 3: waiting for " . ($isJkn ? 'SEP + check-in validasi' : 'registration timestamp') . " — pausing task chain");
                     return;
+                }
+                if ($allowFallback && (empty($patient['validasi']) || str_starts_with((string) $patient['validasi'], '0000'))) {
+                    $this->log->info("[{$label}] {$noRawat} TaskID 3: post-grace fallback without validasi (SEP + pemeriksaan + Sudah) -> {$anchor3}");
                 }
                 $waktu3Str = $anchor3;
             } elseif (!$isRealtime) {
@@ -1773,7 +1807,12 @@ class QueueProcessor
         if (empty($waktu3Str)) {
             if ($this->config->syncMode === 'hybrid') {
                 $hasSep = !empty($this->db->fetchBatchSep([$noRawat])[$noRawat]);
-                $waktu3Str = self::resolveHybridTask3Anchor($patient, $isJkn, $hasSep) ?? '';
+                $pemRow = $this->db->fetchBatchPemeriksaanRalanRange([$noRawat])[$noRawat] ?? null;
+                $earliestPem = (string) ($pemRow['first'] ?? '');
+                $bookingDate = !empty($patient['tanggalperiksa']) ? (string) $patient['tanggalperiksa'] : (string) ($patient['tgl_registrasi'] ?? '');
+                $pastGrace = self::isPastGracePeriod($bookingDate, $jadwal['jam_selesai'] ?? '14:00:00');
+                $allowFallback = $pastGrace && $hasSep && $earliestPem !== '' && (($patient['stts'] ?? '') === 'Sudah');
+                $waktu3Str = self::resolveHybridTask3Anchor($patient, $isJkn, $hasSep, $allowFallback, $earliestPem) ?? '';
             } else {
                 $waktu3Str = RobotInference::inferTask3($patient['tgl_registrasi'], $patient['jam_reg'] ?? '08:00:00', $jamMulai, $this->config->robotRanges);
             }
@@ -2524,7 +2563,7 @@ class QueueProcessor
      *  3. Doctor (kodedokter == kd_dokter_bpjs)
      *  4. Queue Number (angkaantrean == no_reg) or Reference (nomorreferensi == nomorRef)
      */
-    private function findMatchingBpjsBooking(array $patient, string $nomorRef = '', bool $includeCancelled = false): ?array
+    private function findMatchingBpjsBooking(array $patient, string $nomorRef = '', bool $includeCancelled = false, bool $strictPoli = false): ?array
     {
         $tgl = !empty($patient['tanggalperiksa']) ? $patient['tanggalperiksa'] : ($patient['tgl_registrasi'] ?? '');
         if (empty($tgl)) return null;
@@ -2580,13 +2619,9 @@ class QueueProcessor
             return null;
         }
 
-        // If only 1 match found for this norm on this date, return it
-        if (count($candidates) === 1) {
-            return $candidates[0];
-        }
-
         // ═══════════════════════════════════════════════════════════════════════
         // Priority 2: Direct Exact Match on Kodebooking / No. Rawat (for THIS patient)
+        // Always evaluated BEFORE single-candidate shortcut or polyclinic filters.
         // ═══════════════════════════════════════════════════════════════════════
         foreach ($candidates as $c) {
             $bpjsKb = trim((string)($c['kodebooking'] ?? ''));
@@ -2600,6 +2635,11 @@ class QueueProcessor
             }
         }
 
+        // If only 1 match found for this norm on this date and not strictPoli, return it
+        if (count($candidates) === 1 && !$strictPoli) {
+            return $candidates[0];
+        }
+
         // ═══════════════════════════════════════════════════════════════════════
         // Priority 3: Filter by Poliklinik
         // ═══════════════════════════════════════════════════════════════════════
@@ -2609,11 +2649,25 @@ class QueueProcessor
                 $poliMatches[] = $c;
             }
         }
-        if (count($poliMatches) === 1) {
-            return $poliMatches[0];
-        }
-        if (count($poliMatches) > 1) {
+        if ($strictPoli) {
+            if (empty($poliMatches)) {
+                return null;
+            }
+            if (count($poliMatches) === 1) {
+                $candDokter = (int) ($poliMatches[0]['kodedokter'] ?? 0);
+                if ($simrsDokter > 0 && $candDokter > 0 && $candDokter !== $simrsDokter) {
+                    return null;
+                }
+                return $poliMatches[0];
+            }
             $candidates = $poliMatches;
+        } else {
+            if (count($poliMatches) === 1) {
+                return $poliMatches[0];
+            }
+            if (count($poliMatches) > 1) {
+                $candidates = $poliMatches;
+            }
         }
 
         // ═══════════════════════════════════════════════════════════════════════
@@ -2624,6 +2678,9 @@ class QueueProcessor
             if ($simrsDokter > 0 && (int)($c['kodedokter'] ?? 0) === $simrsDokter) {
                 $dokterMatches[] = $c;
             }
+        }
+        if ($strictPoli && $simrsDokter > 0 && empty($dokterMatches)) {
+            return null;
         }
         if (count($dokterMatches) === 1) {
             return $dokterMatches[0];

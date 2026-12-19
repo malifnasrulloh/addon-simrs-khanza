@@ -1039,6 +1039,28 @@ SQL;
     }
 
     /**
+     * Check whether a BPJS kodebooking is already bound in referensi_mobilejkn_bpjs
+     * to a DIFFERENT active SIMRS visit (prevents cross-visit cancellation collisions).
+     */
+    public function isBookingOwnedByActiveVisit(string $kodebooking, string $excludingNoRawat): bool
+    {
+        if (empty($kodebooking)) {
+            return false;
+        }
+        $sql = "SELECT 1
+                FROM referensi_mobilejkn_bpjs r
+                INNER JOIN reg_periksa rp ON rp.no_rawat = r.no_rawat AND rp.no_rkm_medis = r.norm
+                WHERE r.nobooking = :nb
+                  AND r.no_rawat != :nr
+                  AND r.status != 'Batal'
+                  AND rp.stts != 'Batal'
+                LIMIT 1";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute(['nb' => $kodebooking, 'nr' => $excludingNoRawat]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    /**
      * Recover a booking's status when confirmed active on BPJS (e.g. clearing false 'Gagal').
      */
     public function recoverBookingStatus(string $nobooking, string $status = 'Checkin'): bool
