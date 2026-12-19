@@ -8,6 +8,7 @@ generator with pydicom's well-tested encoder.
 
 Usage:
     /app/venv/bin/python3 gen_dicom.py <meta_json> <output_dcm>
+    /app/venv/bin/python3 gen_dicom.py --batch <batch_json>
 
 Exit codes:
     0 — success
@@ -111,8 +112,8 @@ def build_dicom(meta):
     ds = Dataset()
     ds.file_meta = file_meta
 
-    # Specific Character Set
-    ds.SpecificCharacterSet = "ISO_IR 100"
+    # Specific Character Set (aligned with worklist_plugin.py and DICOM-Converter)
+    ds.SpecificCharacterSet = "ISO_IR 192"
 
     # ImageType — 9-value format matching CR modality
     ds.ImageType = ["DERIVED", "PRIMARY", "POST_PROCESSED", "", "", "", "", "", "100000"]
@@ -197,8 +198,29 @@ def build_dicom(meta):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--batch":
+        batch_path = sys.argv[2]
+        try:
+            with open(batch_path, "r") as f:
+                items = json.load(f)
+        except (json.JSONDecodeError, IOError) as e:
+            print(f"Error reading batch file: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        failures = 0
+        for item in items:
+            meta = item.get("meta", {})
+            output_path = item.get("output", "")
+            try:
+                ds = build_dicom(meta)
+                ds.save_as(output_path, write_like_original=False)
+            except Exception as e:
+                failures += 1
+                print(f"Error generating {output_path}: {e}", file=sys.stderr)
+        sys.exit(1 if failures == len(items) and items else 0)
+
     if len(sys.argv) != 3:
-        print("Usage: gen_dicom.py <meta_json> <output_dcm>", file=sys.stderr)
+        print("Usage: gen_dicom.py <meta_json> <output_dcm> | --batch <batch_json>", file=sys.stderr)
         sys.exit(1)
 
     meta_path = sys.argv[1]

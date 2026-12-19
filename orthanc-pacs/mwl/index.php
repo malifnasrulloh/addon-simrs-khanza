@@ -32,11 +32,14 @@ define('WL_DIR',                getenv('MWL_WL_DIR') ?: '/var/lib/orthanc/workli
 define('DCM_SHARE_DIR',         getenv('MWL_DCM_SHARE_DIR') ?: '/var/lib/orthanc/dicom-share/');
 define('DUMP2DCM',              '/usr/bin/dump2dcm');
 define('TMP_DIR',               '/tmp/mwl_dump/');
-define('DASHBOARD_REFRESH_SEC', (int)(getenv('MWL_DASHBOARD_REFRESH_SEC') ?: getenv('MWL_RELOAD_SEC') ?: 300));
+define('DASHBOARD_REFRESH_SEC', (int)(getenv('MWL_DASHBOARD_REFRESH_SEC') ?: getenv('MWL_RELOAD_SEC') ?: 60));
 define('STALE_DAYS',            (int)(getenv('MWL_STALE_DAYS') ?: 2));
 define('DEFAULT_AET',           'ORTHANC');
-define('MWL_LOOKBACK_DAYS',    (int)(getenv('MWL_LOOKBACK_DAYS') ?: 7));
-define('MWL_CLEANUP_EVERY',    100);   // Run stale cleanup every N generations
+define('MWL_LOOKBACK_DAYS',     (int)(getenv('MWL_LOOKBACK_DAYS') ?: 3));
+define('MWL_CLEANUP_INTERVAL',  900);  // Run stale cleanup every 15 minutes
+define('MWL_LOCK_FILE',         '/tmp/mwl_gen.lock');
+define('MWL_STATUS_FILE',       '/tmp/mwl_status.json');
+define('MWL_LAST_CLEANUP_FILE', '/tmp/mwl_last_cleanup');
 define('DICOM_UID_ROOT',                getenv('DICOM_UID_ROOT') ?: '2.25');
 define('INSTITUTION_NAME',              getenv('MWL_INSTITUTION_NAME') ?: '');
 define('IMPLEMENTATION_CLASS_UID',      getenv('IMPLEMENTATION_CLASS_UID') ?: '1.2.392.200036.9125.5154.1');
@@ -52,8 +55,13 @@ define('EXPLICIT_VR_LE',        '1.2.840.10008.1.2.1');
 // ============================================================
 
 if (php_sapi_name() !== 'cli') {
-    $authUser = getenv('MWL_WEB_USER') ?: 'admin';
-    $authPass = getenv('MWL_WEB_PASS') ?: 'changeme';
+    $authUser = getenv('MWL_WEB_USER') ?: '';
+    $authPass = getenv('MWL_WEB_PASS') ?: '';
+
+    if ($authUser === '' || $authPass === '') {
+        header('HTTP/1.1 503 Service Unavailable');
+        die('MWL Dashboard credentials (MWL_WEB_USER / MWL_WEB_PASS) are not configured.');
+    }
 
     if (!isset($_SERVER['PHP_AUTH_USER']) ||
         !hash_equals($authUser, $_SERVER['PHP_AUTH_USER']) ||
@@ -346,12 +354,11 @@ function generate_mwl(string $dbHost, string $dbPort, string $dbUser, string $db
     $logs  = [];
     $stats = ['ok' => 0, 'skip' => 0, 'fail' => 0, 'cleaned' => 0];
 
-    // --- Stale Cleanup (gated: every N generations) ---
-    static $cleanupCounter = 0;
-    $cleanupCounter++;
-    if ($cleanupCounter >= MWL_CLEANUP_EVERY) {
-        $cleanupCounter = 0;
+    // --- Time-Based Stale Cleanup (every 15 minutes) ---
+    $lastCleanup = file_exists(MWL_LAST_CLEANUP_FILE) ? (int)@file_get_contents(MWL_LAST_CLEANUP_FILE) : 0;
+    if ((time() - $lastCleanup) >= MWL_CLEANUP_INTERVAL) {
         $stats['cleaned'] = cleanStaleWorklists();
+        @file_put_contents(MWL_LAST_CLEANUP_FILE, (string)time());
     }
 
     // --- Load Modality Configuration ---
@@ -384,7 +391,8 @@ function generate_mwl(string $dbHost, string $dbPort, string $dbUser, string $db
                    IF(p.jam_permintaan='00:00:00', '', p.jam_permintaan) AS jam_permintaan,
                    p.dokter_perujuk, d.nm_dokter,
                    pl.nm_poli, p.diagnosa_klinis,
-                   r.kd_pj, pj.png_jawab
+                   r.kd_pj, pj.png_jawab,
+                   IF(px.no_rawat IS NOT NULL, 1, 0) AS is_performed
             FROM permintaan_radiologi p
             INNER JOIN reg_periksa r ON p.no_rawat = r.no_rawat
             INNER JOIN pasien ps ON r.no_rkm_medis = ps.no_rkm_medis
@@ -393,17 +401,22 @@ function generate_mwl(string $dbHost, string $dbPort, string $dbUser, string $db
             LEFT JOIN dokter d ON p.dokter_perujuk = d.kd_dokter
             LEFT JOIN poliklinik pl ON r.kd_poli = pl.kd_poli
             LEFT JOIN penjab pj ON r.kd_pj = pj.kd_pj
+            LEFT JOIN periksa_radiologi px
+                   ON p.no_rawat = px.no_rawat AND j.kd_jenis_prw = px.kd_jenis_prw AND p.tgl_hasil = px.tgl_periksa
             WHERE p.tgl_permintaan >= CURDATE() - INTERVAL {$lookback} DAY
             GROUP BY pr.noorder, pr.kd_jenis_prw
-            ORDER BY p.tgl_permintaan DESC, p.jam_permintaan DESC";
+            ORDER BY p.tgl_permintaan DESC, p.jam_permintaan DESC
+            LIMIT 200";
 
     $stmt = $pdo->query($sql);
+    $pendingDcmBatch = [];
 
     while ($row = $stmt->fetch()) {
         // Null-coalesce LEFT JOIN fields to avoid undefined-array-key warnings
         $row['nm_dokter']  ??= '';
         $row['nm_poli']    ??= '';
         $row['png_jawab']  ??= '';
+        $isPerformed       = ((int)($row['is_performed'] ?? 0)) === 1;
 
         // --- File Identifiers ---
         // ACSN = combined noorder (without "PR" prefix) + kd_jenis_prw
@@ -415,8 +428,6 @@ function generate_mwl(string $dbHost, string $dbPort, string $dbUser, string $db
         $dcmFile  = DCM_SHARE_DIR . $acsn . '.dcm';
 
         // --- Hash-based Skip Detection ---
-        // Compute SHA256 of all DICOM-relevant DB fields to detect metadata changes.
-        // If hash matches AND both .wl and .dcm exist, skip regeneration.
         $hashInput = json_encode([
             $row['no_rkm_medis'], $row['nm_pasien'], $row['tgl_lahir'],
             $row['jk'], $row['nm_perawatan'], $row['nm_dokter'],
@@ -426,14 +437,15 @@ function generate_mwl(string $dbHost, string $dbPort, string $dbUser, string $db
         ]);
         $currentHash = hash('sha256', $hashInput);
         $storedHash  = file_exists($hashFile) ? trim(file_get_contents($hashFile)) : '';
+        $dcmReady    = $isPerformed || file_exists($dcmFile);
 
-        if ($storedHash === $currentHash && file_exists($wlFile) && file_exists($dcmFile)) {
+        if ($storedHash === $currentHash && file_exists($wlFile) && $dcmReady) {
             $stats['skip']++;
             $logs[] = [
-                'status'  => 'skip',
+                'status'  => 'sync',
                 'noorder' => $row['noorder'],
                 'pasien'  => $row['nm_pasien'],
-                'pesan'   => 'Data tidak berubah, dilewati',
+                'pesan'   => $isPerformed ? 'Sudah sync (pemeriksaan selesai)' : 'Sudah sync (data up-to-date)',
             ];
             continue;
         }
@@ -467,8 +479,8 @@ function generate_mwl(string $dbHost, string $dbPort, string $dbUser, string $db
 
         $dump .= "\n# Dicom-Data-Set\n\n";
 
-        // Specific Character Set — tells DICOM readers this is ASCII
-        $dump .= "(0008,0005) CS [ISO_IR 6]\n";
+        // Specific Character Set — aligned with worklist_plugin.py (ASCII-sanitized UTF-8)
+        $dump .= "(0008,0005) CS [ISO_IR 192]\n";
         $dump .= "(0008,0020) DA [{$tglDicom}]\n";
         $dump .= "(0008,0030) TM [{$jamDicom}]\n";
 
@@ -548,82 +560,63 @@ function generate_mwl(string $dbHost, string $dbPort, string $dbUser, string $db
             $imgWC    = 512; $imgWW    = 1024; $imgPS = '0.2';
         }
 
-        // Write metadata as JSON, call Python/pydicom sidecar
-        $metaFile = TMP_DIR . $acsn . '.meta.json';
-        $pyResult = ['ok' => false, 'output' => ''];
-
-        try {
-            file_put_contents($metaFile, json_encode([
-                'acsn'         => substr($acsn, 0, 16),
-                'nmPasien'     => $nmPasien,
-                'nmDokter'     => $nmDokter,
-                'nmPerawatan'  => $nmPerawatan,
-                'modality'     => $m,
-                'imgRows'      => $imgRows,
-                'imgCols'      => $imgCols,
-                'imgPhoto'     => $imgPhoto,
-                'imgWC'        => $imgWC,
-                'imgWW'        => $imgWW,
-                'imgPS'        => $imgPS,
-                'sopClassUid'  => $sopClassUid,
-                'sopInstanceUid' => $sopInstanceUid,
-                'seriesUid'    => $seriesUid,
-                'studyUid'     => $studyUid,
-                'instName'     => $instName,
-                'tglDicom'     => $tglDicom,
-                'jamDicom'     => $jamDicom,
-                'birthDate'    => $birthDate,
-                'patientSex'   => $patientSex,
-                'diagnosa'     => $diagnosa,
-                'stationAet'   => $stationAet,
-                'noRkmMedis'   => $row['no_rkm_medis'],
-            ], JSON_UNESCAPED_UNICODE));
-
-            $pyCmd  = '/app/venv/bin/python3 /app/gen_dicom.py '
-                    . escapeshellarg($metaFile) . ' ' . escapeshellarg($dcmFile) . ' 2>&1';
-            $pyOutput = [];
-            exec($pyCmd, $pyOutput, $pyExit);
-            $pyOut = implode("\n", $pyOutput);
-
-            if ($pyExit === 0 && file_exists($dcmFile)) {
-                $pyResult['ok'] = true;
+        if ($isPerformed) {
+            // Do not write new dummy .dcm to DICOM-SHARE for already-completed exams
+            if (file_exists($wlFile)) {
+                file_put_contents($hashFile, $currentHash);
+                $stats['ok']++;
+                $logs[] = [
+                    'status'  => 'ok',
+                    'noorder' => $row['noorder'],
+                    'pasien'  => $row['nm_pasien'],
+                    'pesan'   => "MWL updated (selesai) | Modality: {$modality}",
+                ];
             } else {
-                $pyResult['output'] = trim($pyOut ?? '');
+                $stats['fail']++;
+                $logs[] = [
+                    'status'  => 'fail',
+                    'noorder' => $row['noorder'],
+                    'pasien'  => $row['nm_pasien'],
+                    'pesan'   => 'dump2dcm error: ' . trim($output ?? ''),
+                ];
             }
-        } catch (\Exception $e) {
-            $pyResult['output'] = $e->getMessage();
-        } finally {
-            if (file_exists($metaFile)) {
-                unlink($metaFile);
-            }
-        }
-
-        if (file_exists($wlFile) && $pyResult['ok']) {
-            // Both MWL worklist and DICOM image generated successfully
-            file_put_contents($hashFile, $currentHash);
-            $stats['ok']++;
-            $logs[] = [
-                'status'  => 'ok',
-                'noorder' => $row['noorder'],
-                'pasien'  => $row['nm_pasien'],
-                'pesan'   => "Modality: {$modality} | AET: {$stationAet}",
-            ];
         } else {
-            $stats['fail']++;
-            $errorParts = [];
-            if (!file_exists($wlFile)) {
-                $errorParts[] = 'dump2dcm error: ' . trim($output ?? '');
-            }
-            if (!$pyResult['ok']) {
-                $errorParts[] = 'pydicom error: ' . ($pyResult['output'] ?: 'unknown error');
-            }
-            $errMsg = implode(' | ', $errorParts);
-            error_log("MWL generation failed [{$row['noorder']}]: {$errMsg}");
-            $logs[] = [
-                'status'  => 'fail',
-                'noorder' => $row['noorder'],
-                'pasien'  => $row['nm_pasien'],
-                'pesan'   => $errMsg,
+            // Queue dummy .dcm creation for batch Python execution (single process per cycle)
+            $pendingDcmBatch[] = [
+                'noorder'     => $row['noorder'],
+                'pasien'      => $row['nm_pasien'],
+                'modality'    => $modality,
+                'stationAet'  => $stationAet,
+                'wlFile'      => $wlFile,
+                'dcmFile'     => $dcmFile,
+                'hashFile'    => $hashFile,
+                'currentHash' => $currentHash,
+                'dumpOutput'  => trim($output ?? ''),
+                'meta'        => [
+                    'acsn'           => substr($acsn, 0, 16),
+                    'nmPasien'       => $nmPasien,
+                    'nmDokter'       => $nmDokter,
+                    'nmPerawatan'    => $nmPerawatan,
+                    'modality'       => $m,
+                    'imgRows'        => $imgRows,
+                    'imgCols'        => $imgCols,
+                    'imgPhoto'       => $imgPhoto,
+                    'imgWC'          => $imgWC,
+                    'imgWW'          => $imgWW,
+                    'imgPS'          => $imgPS,
+                    'sopClassUid'    => $sopClassUid,
+                    'sopInstanceUid' => $sopInstanceUid,
+                    'seriesUid'      => $seriesUid,
+                    'studyUid'       => $studyUid,
+                    'instName'       => $instName,
+                    'tglDicom'       => $tglDicom,
+                    'jamDicom'       => $jamDicom,
+                    'birthDate'      => $birthDate,
+                    'patientSex'     => $patientSex,
+                    'diagnosa'       => $diagnosa,
+                    'stationAet'     => $stationAet,
+                    'noRkmMedis'     => $row['no_rkm_medis'],
+                ],
             ];
         }
 
@@ -632,29 +625,99 @@ function generate_mwl(string $dbHost, string $dbPort, string $dbUser, string $db
         }
     }
 
-    return ['logs' => $logs, 'stats' => $stats, 'waktu' => date('d-m-Y H:i:s')];
+    // --- Execute Batch Python/pydicom Dummy DICOM Generation (1 Process) ---
+    if (!empty($pendingDcmBatch)) {
+        $batchFile = TMP_DIR . 'batch_' . uniqid('', true) . '.json';
+        $batchPayload = array_map(fn($item) => [
+            'meta'   => $item['meta'],
+            'output' => $item['dcmFile'],
+        ], $pendingDcmBatch);
+        file_put_contents($batchFile, json_encode($batchPayload, JSON_UNESCAPED_UNICODE));
+
+        $pyCmd = '/app/venv/bin/python3 /app/gen_dicom.py --batch ' . escapeshellarg($batchFile) . ' 2>&1';
+        $pyOutput = [];
+        exec($pyCmd, $pyOutput, $pyExit);
+        $pyOut = trim(implode("\n", $pyOutput));
+        if (file_exists($batchFile)) {
+            unlink($batchFile);
+        }
+
+        foreach ($pendingDcmBatch as $item) {
+            if (file_exists($item['wlFile']) && file_exists($item['dcmFile'])) {
+                file_put_contents($item['hashFile'], $item['currentHash']);
+                $stats['ok']++;
+                $logs[] = [
+                    'status'  => 'ok',
+                    'noorder' => $item['noorder'],
+                    'pasien'  => $item['pasien'],
+                    'pesan'   => "Modality: {$item['modality']} | AET: {$item['stationAet']}",
+                ];
+            } else {
+                $stats['fail']++;
+                $errorParts = [];
+                if (!file_exists($item['wlFile'])) {
+                    $errorParts[] = 'dump2dcm error: ' . $item['dumpOutput'];
+                }
+                if (!file_exists($item['dcmFile'])) {
+                    $errorParts[] = 'pydicom error: ' . ($pyOut ?: 'unknown error');
+                }
+                $errMsg = implode(' | ', $errorParts);
+                error_log("MWL generation failed [{$item['noorder']}]: {$errMsg}");
+                $logs[] = [
+                    'status'  => 'fail',
+                    'noorder' => $item['noorder'],
+                    'pasien'  => $item['pasien'],
+                    'pesan'   => $errMsg,
+                ];
+            }
+        }
+    }
+
+    return ['logs' => $logs, 'stats' => $stats, 'waktu' => date('d-m-Y H:i:s'), 'lookback_days' => MWL_LOOKBACK_DAYS];
 }
 
 // ============================================================
-// CLI Mode — Daemon Output
+// CLI Mode — Daemon Output (flock protected + status snapshot)
 // ============================================================
 
 if (php_sapi_name() === 'cli') {
-    $res = generate_mwl($dbHost, $dbPort, $dbUser, $dbPass, $dbName);
-    if ($res) {
-        $s = $res['stats'];
-        echo "[{$res['waktu']}] OK:{$s['ok']} SKIP:{$s['skip']} FAIL:{$s['fail']} CLEANED:{$s['cleaned']}\n";
-    } else {
-        echo "[" . date('d-m-Y H:i:s') . "] ERROR: Database connection failed\n";
+    $lockFp = fopen(MWL_LOCK_FILE, 'c');
+    if (!$lockFp || !flock($lockFp, LOCK_EX | LOCK_NB)) {
+        echo "[" . date('d-m-Y H:i:s') . "] SKIP: Previous MWL sync still running\n";
+        exit(0);
+    }
+    try {
+        $res = generate_mwl($dbHost, $dbPort, $dbUser, $dbPass, $dbName);
+        if ($res) {
+            $tmpStatus = MWL_STATUS_FILE . '.tmp';
+            file_put_contents($tmpStatus, json_encode($res, JSON_UNESCAPED_UNICODE));
+            @rename($tmpStatus, MWL_STATUS_FILE);
+            $s = $res['stats'];
+            echo "[{$res['waktu']}] OK:{$s['ok']} SYNC:{$s['skip']} FAIL:{$s['fail']} CLEANED:{$s['cleaned']}\n";
+        } else {
+            echo "[" . date('d-m-Y H:i:s') . "] ERROR: Database connection failed\n";
+        }
+    } finally {
+        flock($lockFp, LOCK_UN);
+        fclose($lockFp);
     }
     exit();
 }
 
 // ============================================================
-// Web Mode — Dashboard
+// Web Mode — Read-Only Dashboard (reads daemon snapshot)
 // ============================================================
 
-$data = generate_mwl($dbHost, $dbPort, $dbUser, $dbPass, $dbName);
+$data = null;
+if (file_exists(MWL_STATUS_FILE)) {
+    $raw = @file_get_contents(MWL_STATUS_FILE);
+    if ($raw !== false) {
+        $decoded = json_decode($raw, true);
+        if (is_array($decoded)) {
+            $data = $decoded;
+        }
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -745,7 +808,8 @@ $data = generate_mwl($dbHost, $dbPort, $dbUser, $dbPass, $dbName);
             letter-spacing: 0.5px;
         }
         .badge-ok   { background: rgba(46,204,113,0.15); color: var(--ok); }
-        .badge-skip { background: rgba(243,156,18,0.15); color: var(--skip); }
+        .badge-sync { background: rgba(59,130,246,0.15); color: #60a5fa; }
+        .badge-skip { background: rgba(59,130,246,0.15); color: #60a5fa; }
         .badge-fail { background: rgba(231,76,60,0.15); color: var(--fail); }
         .footer {
             margin-top: 24px;
@@ -762,22 +826,23 @@ $data = generate_mwl($dbHost, $dbPort, $dbUser, $dbPass, $dbName);
 <body>
     <h1>📡 MWL Dashboard</h1>
     <p class="subtitle">
-        Diproses pada: <?= htmlspecialchars($data['waktu'] ?? '-') ?>
-        &nbsp;·&nbsp; Auto-reload setiap <?= (int)(DASHBOARD_REFRESH_SEC / 60) ?> menit
+        Diproses pada: <?= htmlspecialchars($data['waktu'] ?? 'Menunggu sinkronisasi daemon pertama...') ?>
+        &nbsp;·&nbsp; Lookback: <?= (int)($data['lookback_days'] ?? MWL_LOOKBACK_DAYS) ?> hari
+        &nbsp;·&nbsp; Auto-reload setiap <?= DASHBOARD_REFRESH_SEC ?> detik
     </p>
 
     <div class="stats">
         <div class="stat-card stat-total">
             <div class="value"><?= count($data['logs'] ?? []) ?></div>
-            <div class="label">Total Diproses</div>
+            <div class="label">Total Order</div>
         </div>
         <div class="stat-card stat-ok">
             <div class="value"><?= $data['stats']['ok'] ?? 0 ?></div>
-            <div class="label">Berhasil</div>
+            <div class="label">Baru / Diperbarui</div>
         </div>
-        <div class="stat-card stat-skip">
+        <div class="stat-card stat-total">
             <div class="value"><?= $data['stats']['skip'] ?? 0 ?></div>
-            <div class="label">Dilewati</div>
+            <div class="label">Sudah Sync</div>
         </div>
         <div class="stat-card stat-fail">
             <div class="value"><?= $data['stats']['fail'] ?? 0 ?></div>
@@ -808,7 +873,7 @@ $data = generate_mwl($dbHost, $dbPort, $dbUser, $dbPass, $dbName);
                 <td><?= $i + 1 ?></td>
                 <td><?= htmlspecialchars($log['noorder']) ?></td>
                 <td><?= htmlspecialchars($log['pasien']) ?></td>
-                <td><span class="badge badge-<?= htmlspecialchars($log['status']) ?>"><?= htmlspecialchars(strtoupper($log['status'])) ?></span></td>
+                <td><span class="badge badge-<?= htmlspecialchars($log['status']) ?>"><?= $log['status'] === 'sync' ? 'TERSYNC' : htmlspecialchars(strtoupper($log['status'])) ?></span></td>
                 <td><?= htmlspecialchars($log['pesan']) ?></td>
             </tr>
             <?php endforeach; ?>
@@ -826,7 +891,7 @@ $data = generate_mwl($dbHost, $dbPort, $dbUser, $dbPass, $dbName);
 
     <script>
     var s = <?= DASHBOARD_REFRESH_SEC ?>;
-    setInterval(function(){ s--; document.getElementById('cd').innerText = s; }, 1000);
+    setInterval(function(){ if (s > 0) s--; document.getElementById('cd').innerText = s; }, 1000);
     </script>
 </body>
 </html>

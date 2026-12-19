@@ -12,45 +12,37 @@
   "DicomAlwaysAllowFind" : true,
 
   // ============================================================
-  // Performance Tuning — High I/O & Network Traffic
+  // Performance Tuning — Balanced for 4 vCPU / 8 GiB Host
   // ============================================================
 
-  // HTTP server thread pool (default: 50)
-  // Increase for high concurrent REST/DICOMweb traffic
-  "HttpThreadsCount" : 50,
+  // HTTP server thread pool
+  "HttpThreadsCount" : 32,
 
-  // DICOM server thread pool (default: 4)
-  // Each concurrent C-STORE/C-FIND uses one thread
+  // DICOM server thread pool (aligned with 4 vCPU host)
   "DicomThreadsCount" : 8,
 
-  // Maximum concurrent background jobs (default: 2)
-  // Higher = more parallel C-MOVE, anonymization, etc.
-  "ConcurrentJobs" : 4,
+  // Maximum concurrent background jobs
+  "ConcurrentJobs" : 2,
 
   // HTTP keep-alive reduces TCP handshake overhead
   "KeepAlive" : true,
 
   // Disable Nagle's algorithm — critical for DICOM
-  // Sends data immediately instead of buffering small packets
   "TcpNoDelay" : true,
 
-  // Maximum DICOM PDU size in bytes (default: 16384)
-  // Larger = fewer round-trips for big DICOM files (CT/MR)
-  // 131072 (128KB) is the DICOM maximum
+  // Maximum DICOM PDU size in bytes (128 KB)
   "MaximumPduLength" : 131072,
 
   // Delay (seconds) before closing a DICOM association
-  // Allows reuse for consecutive operations from same modality
   "DicomAssociationCloseDelay" : 5,
 
-  // Disable on-disk compression for better I/O throughput
-  // DICOM images are already compressed (JPEG2000, etc.)
-  "StorageCompression" : false,
+  // Lossless zlib compression on disk — saves space for uncompressed/PNG Secondary Capture
+  "StorageCompression" : true,
 
   // Save jobs engine state across restarts
   "SaveJobs" : true,
 
-  // No storage/patient limits (production PACS)
+  // No storage/patient limits (Long-Term PACS Archive)
   "MaximumStorageSize" : 0,
   "MaximumPatientCount" : 0,
 
@@ -59,7 +51,8 @@
   // ============================================================
 
   "DicomModalities" : {
-    "FINDSCU": [ "FINDSCU", "host.docker.internal", 104 ]
+    "FINDSCU": [ "FINDSCU", "host.docker.internal", 104 ],
+    "DCMROUTER": [ "DCMROUTER", "host.docker.internal", 11112 ]
   },
 
   // ============================================================
