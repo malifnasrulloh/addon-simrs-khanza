@@ -143,6 +143,9 @@ final class Phase2BatchDispatcher
             if (!empty($res['success'])) {
                 $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
                 $updated++;
+            } elseif ($item['fhir_type'] === 'EpisodeOfCare' && $this->tryResolveEpisodeOfCarePatchConflict($item, $res)) {
+                $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
+                $updated++;
             } else {
                 $this->recordEntryFailure($item, $res);
                 $failed++;
@@ -222,6 +225,100 @@ final class Phase2BatchDispatcher
         }
 
         return ['updated' => $updated, 'failed' => $failed, 'skipped' => $skipped];
+    }
+
+    /**
+     * Resolve EpisodeOfCare PATCH conflict (Rule Number: 10109 / 10110).
+     *  - Skenario A: if remote EoC is already `finished`, mark synced (no cross-org mutation needed).
+     *  - Skenario B/C: if remote EoC is still `active`, close conflicting active EoC(s) of the same
+     *    type (own org or cross-org) with PATCH finished and retry our PATCH once.
+     */
+    private function tryResolveEpisodeOfCarePatchConflict(array $item, array &$lastRes): bool
+    {
+        $msg = SatuSehatClient::extractErrorMsg($lastRes);
+        if (stripos($msg, '10109') === false && stripos($msg, '10110') === false
+            && stripos($msg, 'found another EpisodeOfCare') === false) {
+            return false;
+        }
+
+        $eocId = $item['existing_id'];
+        $getRes = $this->api->get("/EpisodeOfCare/{$eocId}");
+        if (empty($getRes['success']) || !is_array($getRes['data'] ?? null)) {
+            return false;
+        }
+        $remote = $getRes['data'];
+        $remoteStatus = (string) ($remote['status'] ?? '');
+        if ($remoteStatus === 'finished') {
+            $this->log->info("[BATCH-P2] EpisodeOfCare/{$eocId} already 'finished' remotely — marking hash synced without touching conflicting active EoC.");
+            return true;
+        }
+
+        $patRef = (string) ($remote['patient']['reference'] ?? ($item['payload']['patient']['reference'] ?? ''));
+        $patId = str_starts_with($patRef, 'Patient/') ? substr($patRef, 8) : '';
+        $typeCode = (string) ($remote['type'][0]['coding'][0]['code'] ?? ($item['payload']['type'][0]['coding'][0]['code'] ?? ''));
+        if ($patId === '' || $typeCode === '') {
+            return false;
+        }
+
+        $closedAny = false;
+        $listRes = $this->api->get("/EpisodeOfCare?patient={$patId}&status=active&_count=50");
+        foreach ($listRes['data']['entry'] ?? [] as $entry) {
+            $r = $entry['resource'] ?? [];
+            $cid = (string) ($r['id'] ?? '');
+            $cType = (string) ($r['type'][0]['coding'][0]['code'] ?? '');
+            if ($cid === '' || $cid === $eocId || ($r['status'] ?? '') !== 'active' || $cType !== $typeCode) {
+                continue;
+            }
+            $ops = self::buildCloseEpisodePatchOps($r);
+            $remoteOrg = (string) ($r['managingOrganization']['reference'] ?? 'unknown');
+            $cPatch = $this->api->patch("/EpisodeOfCare/{$cid}", $ops, null);
+            if (!empty($cPatch['success'])) {
+                $this->log->info("[BATCH-P2] Closed conflicting active EpisodeOfCare/{$cid} ({$remoteOrg}, type={$typeCode}) -> finished.");
+                $closedAny = true;
+            } else {
+                $this->log->warning("[BATCH-P2] Failed closing conflicting EpisodeOfCare/{$cid} ({$remoteOrg}): " . SatuSehatClient::extractErrorMsg($cPatch));
+                $lastRes = $cPatch;
+            }
+        }
+
+        if (!$closedAny) {
+            return false;
+        }
+        $retry = $this->api->patch("/EpisodeOfCare/{$eocId}", $item['patch_ops'], null);
+        if (!empty($retry['success'])) {
+            return true;
+        }
+        $lastRes = $retry;
+        return false;
+    }
+
+    /**
+     * Build JSON Patch operations to close a conflicting active EpisodeOfCare to `finished`.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function buildCloseEpisodePatchOps(array $resource): array
+    {
+        $ops = [];
+        if (!empty($resource['patient'])) {
+            $ops[] = ['op' => 'replace', 'path' => '/patient', 'value' => $resource['patient']];
+        }
+        $ops[] = ['op' => 'replace', 'path' => '/status', 'value' => 'finished'];
+        $periodStart = (string) ($resource['period']['start'] ?? '');
+        if ($periodStart !== '') {
+            try {
+                $startDt = new \DateTime($periodStart);
+                $now = new \DateTime('now', new \DateTimeZone('UTC'));
+                $diff = $now->diff($startDt);
+                $endDt = ($diff->days > 1 || $diff->invert === 1)
+                    ? (clone $startDt)->modify('+1 day')
+                    : $now;
+                $ops[] = ['op' => 'replace', 'path' => '/period/end', 'value' => $endDt->format('Y-m-d\TH:i:s+00:00')];
+            } catch (\Throwable $e) {
+                // Keep status-only patch if period.start cannot be parsed
+            }
+        }
+        return $ops;
     }
 
     private function recordEntryFailure(array $item, array $res): void

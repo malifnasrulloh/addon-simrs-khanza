@@ -641,7 +641,7 @@ class SatuSehatClient
         if (stripos($msg, 'duplicate') !== false || ($result['code'] ?? 0) === 409) {
             return 'duplicate';
         }
-        if (preg_match('/RuleNumber\s*:?\s*(\d{3,6})/i', $msg, $m)) {
+        if (preg_match('/Rule\s*Number\s*:?\s*(\d{3,6})/i', $msg, $m)) {
             $rule = (int) $m[1];
             if ($rule >= 10000 && $rule < 20000) {
                 return 'invalid_code';
@@ -794,7 +794,7 @@ class SatuSehatClient
             self::$rejectedPermission++;
             return;
         }
-        if (preg_match_all('/RuleNumber:\s*(\d+)/', $response, $m)) {
+        if (preg_match_all('/Rule\s*Number:\s*(\d+)/i', $response, $m)) {
             foreach ($m[1] as $rn) {
                 self::$rejectedByRule[$rn] = (self::$rejectedByRule[$rn] ?? 0) + 1;
             }

@@ -16,6 +16,8 @@ final class BundleTransactionExecutor
     private Logger $log;
     private string $orgId;
     private int $txChunkSize;
+    /** @var array<string,array> per-visit GET response cache for pipe-identifier duplicate recovery */
+    private array $lookupCache = [];
 
     public function __construct(
         SatuSehatClient $api,
@@ -41,6 +43,7 @@ final class BundleTransactionExecutor
      */
     public function execute(string $noRawat, array $builtVisit, bool $dryRun = false): array
     {
+        $this->lookupCache = [];
         $bundle = $builtVisit['bundle'] ?? [];
         $entries = $bundle['entry'] ?? [];
         $metas = $builtVisit['entry_metas'] ?? [];
@@ -148,10 +151,15 @@ final class BundleTransactionExecutor
                             $errState = $issuesByIdx[$idx]['state'] ?? $this->classifyFailureState($res);
                             $errMsg = $issuesByIdx[$idx]['reason'] ?? SatuSehatClient::extractErrorMsg($res);
 
-                            // Recover pre-existing duplicate parent (e.g., Device 20002) inline so
-                            // downstream children (DeviceUseStatement in later chunks) still succeed.
-                            if ($errState === 'duplicate_remote' && is_array($entryPayload) && $fhirType !== '') {
-                                $recoveredId = $this->tryRecoverDuplicateByIdentifier($fhirType, $entryPayload, $chunkEntries);
+                            // Recover pre-existing duplicate parent (e.g., Device 20002) or active EpisodeOfCare
+                            // conflict (Rule Number: 10109/10110) inline so downstream children still succeed.
+                            if (is_array($entryPayload) && $fhirType !== '') {
+                                $recoveredId = null;
+                                if ($fhirType === 'EpisodeOfCare' && self::isEpisodeOfCareConflictMsg($errMsg)) {
+                                    $recoveredId = $this->tryRecoverEpisodeOfCareConflict($noRawat, $entryPayload, $errMsg);
+                                } elseif ($errState === 'duplicate_remote') {
+                                    $recoveredId = $this->tryRecoverDuplicateByIdentifier($fhirType, $entryPayload, $chunkEntries);
+                                }
                                 if ($recoveredId !== null) {
                                     if ($badUrl !== '') {
                                         $resolvedByUuid[$badUrl] = "{$fhirType}/{$recoveredId}";
@@ -330,23 +338,27 @@ final class BundleTransactionExecutor
                 $sent++;
             } else {
                 $state = $this->classifyFailureState($res);
-                if ($state === 'duplicate_remote') {
+                $errMsg = SatuSehatClient::extractErrorMsg($res);
+                $recoveredId = null;
+                if ($fhirType === 'EpisodeOfCare' && self::isEpisodeOfCareConflictMsg($errMsg)) {
+                    $recoveredId = $this->tryRecoverEpisodeOfCareConflict($noRawat, $payload, $errMsg);
+                } elseif ($state === 'duplicate_remote') {
                     $recoveredId = $this->tryRecoverDuplicateByIdentifier($fhirType, $payload, $entries);
-                    if ($recoveredId !== null) {
-                        if ($fullUrl !== '') {
-                            $resolvedByUuid[$fullUrl] = "{$fhirType}/{$recoveredId}";
-                        }
-                        if (!empty($meta['persist_keys'])) {
-                            $this->persistId($meta['persist_keys'], $recoveredId);
-                        }
-                        if (!empty($meta['canonical_hash'])) {
-                            $this->stateStore->savePayloadHash($meta['resource_type'], $meta['local_key'], $meta['canonical_hash'], 'synced');
-                        }
-                        $sent++;
-                        continue;
-                    }
                 }
-                $this->stateStore->markEntryFailure($meta['resource_type'], $meta['local_key'], $state, SatuSehatClient::extractErrorMsg($res));
+                if ($recoveredId !== null) {
+                    if ($fullUrl !== '') {
+                        $resolvedByUuid[$fullUrl] = "{$fhirType}/{$recoveredId}";
+                    }
+                    if (!empty($meta['persist_keys'])) {
+                        $this->persistId($meta['persist_keys'], $recoveredId);
+                    }
+                    if (!empty($meta['canonical_hash'])) {
+                        $this->stateStore->savePayloadHash($meta['resource_type'], $meta['local_key'], $meta['canonical_hash'], 'synced');
+                    }
+                    $sent++;
+                    continue;
+                }
+                $this->stateStore->markEntryFailure($meta['resource_type'], $meta['local_key'], $state, $errMsg);
                 if ($fullUrl !== '') {
                     $heldFullUrls[$fullUrl] = true;
                 }
@@ -641,7 +653,7 @@ final class BundleTransactionExecutor
             // 1. Prefer sibling DeviceUseStatement lookup by Patient (exact match on identifier.value -> device.reference)
             $patId = $this->extractPatientIdFromContext($contextEntries);
             if ($patId !== null) {
-                $dusRes = $this->api->get("/DeviceUseStatement?subject={$patId}&_count=100");
+                $dusRes = $this->cachedGet("/DeviceUseStatement?subject={$patId}&_count=100");
                 if (!empty($dusRes['success']) && !empty($dusRes['data']['entry']) && is_array($dusRes['data']['entry'])) {
                     foreach ($dusRes['data']['entry'] as $entry) {
                         $r = $entry['resource'] ?? null;
@@ -657,7 +669,7 @@ final class BundleTransactionExecutor
 
             // 2. Fallback: recent organization Devices sorted newest-first
             if ($this->orgId !== '') {
-                $devRes = $this->api->get("/Device?organization={$this->orgId}&_sort=-_lastUpdated&_count=50");
+                $devRes = $this->cachedGet("/Device?organization={$this->orgId}&_sort=-_lastUpdated&_count=50");
                 $found = self::findMatchingResourceId($devRes, $system, $value);
                 if ($found !== null) {
                     return $found;
@@ -667,7 +679,7 @@ final class BundleTransactionExecutor
                 if ($deviceName !== '') {
                     $firstToken = preg_split('/\s+/', $deviceName)[0] ?? $deviceName;
                     if ($firstToken !== '') {
-                        $nameRes = $this->api->get("/Device?organization={$this->orgId}&device-name=" . urlencode($firstToken) . "&_count=50");
+                        $nameRes = $this->cachedGet("/Device?organization={$this->orgId}&device-name=" . urlencode($firstToken) . "&_count=50");
                         $found = self::findMatchingResourceId($nameRes, $system, $value);
                         if ($found !== null) {
                             return $found;
@@ -683,7 +695,7 @@ final class BundleTransactionExecutor
             if ($patId === null) {
                 return null;
             }
-            $res = $this->api->get("/DeviceUseStatement?subject={$patId}&_count=100");
+            $res = $this->cachedGet("/DeviceUseStatement?subject={$patId}&_count=100");
             return self::findMatchingResourceId($res, $system, $value);
         }
 
@@ -694,7 +706,7 @@ final class BundleTransactionExecutor
             }
             $encId = self::extractRefId($payload['context']['reference'] ?? null, 'Encounter');
             $ep = "/MedicationStatement?subject={$patId}" . ($encId !== null ? "&context={$encId}" : '') . '&_count=100';
-            $res = $this->api->get($ep);
+            $res = $this->cachedGet($ep);
             return self::findMatchingResourceId($res, $system, $value);
         }
 
@@ -703,10 +715,105 @@ final class BundleTransactionExecutor
             if ($encId === null) {
                 return null;
             }
-            $res = $this->api->get("/Composition?encounter={$encId}&_count=100");
+            $res = $this->cachedGet("/Composition?encounter={$encId}&_count=100");
             return self::findMatchingResourceId($res, $system, $value);
         }
 
+        return null;
+    }
+
+    private function cachedGet(string $endpoint): array
+    {
+        if (array_key_exists($endpoint, $this->lookupCache)) {
+            return $this->lookupCache[$endpoint];
+        }
+        $res = $this->api->get($endpoint);
+        if (!empty($res['success'])) {
+            $this->lookupCache[$endpoint] = $res;
+        }
+        return $res;
+    }
+
+    private static function isEpisodeOfCareConflictMsg(string $msg): bool
+    {
+        return stripos($msg, '10109') !== false
+            || stripos($msg, '10110') !== false
+            || stripos($msg, 'found duplicated EpisodeOfCare') !== false
+            || stripos($msg, 'found another EpisodeOfCare') !== false;
+    }
+
+    /**
+     * Resolve EpisodeOfCare POST conflict (Rule Number: 10109/10110):
+     *  - Tier 0: identifier match (same no_rawat) -> reuse ID
+     *  - Tier 1/2: active EoC of same type (own org or cross-org) -> PATCH finished -> re-POST
+     */
+    private function tryRecoverEpisodeOfCareConflict(string $noRawat, array $payload, string $errMsg): ?string
+    {
+        if ($this->orgId !== '') {
+            $ident = urlencode("http://sys-ids.kemkes.go.id/episode-of-care/{$this->orgId}|{$noRawat}");
+            $t0 = $this->api->get("/EpisodeOfCare?identifier={$ident}");
+            if (!empty($t0['success']) && !empty($t0['data']['entry'][0]['resource']['id'])) {
+                return (string) $t0['data']['entry'][0]['resource']['id'];
+            }
+        }
+
+        $patId = self::extractRefId($payload['patient']['reference'] ?? null, 'Patient');
+        $typeCode = (string) ($payload['type'][0]['coding'][0]['code'] ?? '');
+        if ($patId === null || $typeCode === '') {
+            return null;
+        }
+
+        $closedAny = false;
+        $listRes = $this->api->get("/EpisodeOfCare?patient={$patId}&status=active&_count=50");
+        if (!empty($listRes['success']) && !empty($listRes['data']['entry']) && is_array($listRes['data']['entry'])) {
+            foreach ($listRes['data']['entry'] as $entry) {
+                $r = $entry['resource'] ?? [];
+                $cid = (string) ($r['id'] ?? '');
+                $cType = (string) ($r['type'][0]['coding'][0]['code'] ?? '');
+                if ($cid === '' || ($r['status'] ?? '') !== 'active' || $cType !== $typeCode) {
+                    continue;
+                }
+                $ops = [];
+                if (!empty($r['patient'])) {
+                    $ops[] = ['op' => 'replace', 'path' => '/patient', 'value' => $r['patient']];
+                }
+                $ops[] = ['op' => 'replace', 'path' => '/status', 'value' => 'finished'];
+                $periodStart = (string) ($r['period']['start'] ?? '');
+                if ($periodStart !== '') {
+                    try {
+                        $startDt = new \DateTime($periodStart);
+                        $now = new \DateTime('now', new \DateTimeZone('UTC'));
+                        $diff = $now->diff($startDt);
+                        $endDt = ($diff->days > 1 || $diff->invert === 1)
+                            ? (clone $startDt)->modify('+1 day')
+                            : $now;
+                        $ops[] = ['op' => 'replace', 'path' => '/period/end', 'value' => $endDt->format('Y-m-d\TH:i:s+00:00')];
+                    } catch (\Throwable $e) {
+                        // Leave status-only patch if period.start unparseable
+                    }
+                }
+                $remoteOrg = (string) ($r['managingOrganization']['reference'] ?? 'unknown');
+                $patchRes = $this->api->patch("/EpisodeOfCare/{$cid}", $ops, null);
+                if (!empty($patchRes['success'])) {
+                    $this->log->info("[TX-EOC] {$noRawat}: Closed conflicting active EpisodeOfCare/{$cid} ({$remoteOrg}, type={$typeCode}) -> finished.");
+                    $closedAny = true;
+                } else {
+                    $this->log->warning("[TX-EOC] {$noRawat}: Failed closing conflicting EpisodeOfCare/{$cid} ({$remoteOrg}): " . SatuSehatClient::extractErrorMsg($patchRes));
+                }
+            }
+        }
+
+        if (!$closedAny) {
+            return null;
+        }
+
+        $repost = $this->api->post('/EpisodeOfCare', $payload);
+        if (!empty($repost['success']) && !empty($repost['data']['id'])) {
+            $newId = (string) $repost['data']['id'];
+            $this->log->info("[TX-EOC] {$noRawat}: Re-POST /EpisodeOfCare succeeded -> {$newId}");
+            return $newId;
+        }
+        $this->log->warning("[TX-EOC] {$noRawat}: Re-POST /EpisodeOfCare failed after closing conflict: " . SatuSehatClient::extractErrorMsg($repost));
         return null;
     }
 
