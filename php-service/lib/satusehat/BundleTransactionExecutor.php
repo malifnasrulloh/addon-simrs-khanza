@@ -151,7 +151,7 @@ final class BundleTransactionExecutor
                             // Recover pre-existing duplicate parent (e.g., Device 20002) inline so
                             // downstream children (DeviceUseStatement in later chunks) still succeed.
                             if ($errState === 'duplicate_remote' && is_array($entryPayload) && $fhirType !== '') {
-                                $recoveredId = $this->tryRecoverDuplicateByIdentifier($fhirType, $entryPayload);
+                                $recoveredId = $this->tryRecoverDuplicateByIdentifier($fhirType, $entryPayload, $chunkEntries);
                                 if ($recoveredId !== null) {
                                     if ($badUrl !== '') {
                                         $resolvedByUuid[$badUrl] = "{$fhirType}/{$recoveredId}";
@@ -331,7 +331,7 @@ final class BundleTransactionExecutor
             } else {
                 $state = $this->classifyFailureState($res);
                 if ($state === 'duplicate_remote') {
-                    $recoveredId = $this->tryRecoverDuplicateByIdentifier($fhirType, $payload);
+                    $recoveredId = $this->tryRecoverDuplicateByIdentifier($fhirType, $payload, $entries);
                     if ($recoveredId !== null) {
                         if ($fullUrl !== '') {
                             $resolvedByUuid[$fullUrl] = "{$fhirType}/{$recoveredId}";
@@ -603,7 +603,7 @@ final class BundleTransactionExecutor
         };
     }
 
-    private function tryRecoverDuplicateByIdentifier(string $fhirType, array $payload): ?string
+    private function tryRecoverDuplicateByIdentifier(string $fhirType, array $payload, array $contextEntries = []): ?string
     {
         $idNode = $payload['identifier'] ?? null;
         if (!is_array($idNode)) {
@@ -613,12 +613,170 @@ final class BundleTransactionExecutor
         if (!is_array($first) || empty($first['system']) || empty($first['value'])) {
             return null;
         }
-        $query = urlencode($first['system'] . '|' . $first['value']);
+        $system = (string) $first['system'];
+        $value  = (string) $first['value'];
+
+        // SATUSEHAT Kemenkes rejects pipe ('|') inside identifier token value with HTTP 400 invalid_query.
+        // Never hit GET /<Type>?identifier=... when value contains '|'; use live-verified fallback queries.
+        if (str_contains($value, '|')) {
+            return $this->tryRecoverDuplicateWithPipeFallback($fhirType, $payload, $system, $value, $contextEntries);
+        }
+
+        $query = urlencode($system . '|' . $value);
         $res = $this->api->get("/{$fhirType}?identifier={$query}");
         if (!empty($res['success']) && !empty($res['data']['entry'][0]['resource']['id'])) {
             return (string) $res['data']['entry'][0]['resource']['id'];
         }
         return null;
+    }
+
+    private function tryRecoverDuplicateWithPipeFallback(
+        string $fhirType,
+        array $payload,
+        string $system,
+        string $value,
+        array $contextEntries
+    ): ?string {
+        if ($fhirType === 'Device') {
+            // 1. Prefer sibling DeviceUseStatement lookup by Patient (exact match on identifier.value -> device.reference)
+            $patId = $this->extractPatientIdFromContext($contextEntries);
+            if ($patId !== null) {
+                $dusRes = $this->api->get("/DeviceUseStatement?subject={$patId}&_count=100");
+                if (!empty($dusRes['success']) && !empty($dusRes['data']['entry']) && is_array($dusRes['data']['entry'])) {
+                    foreach ($dusRes['data']['entry'] as $entry) {
+                        $r = $entry['resource'] ?? null;
+                        if (is_array($r) && self::matchesIdentifierValue($r, $value)) {
+                            $devId = self::extractRefId($r['device']['reference'] ?? null, 'Device');
+                            if ($devId !== null) {
+                                return $devId;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Fallback: recent organization Devices sorted newest-first
+            if ($this->orgId !== '') {
+                $devRes = $this->api->get("/Device?organization={$this->orgId}&_sort=-_lastUpdated&_count=50");
+                $found = self::findMatchingResourceId($devRes, $system, $value);
+                if ($found !== null) {
+                    return $found;
+                }
+
+                $deviceName = trim((string) ($payload['deviceName'][0]['name'] ?? ''));
+                if ($deviceName !== '') {
+                    $firstToken = preg_split('/\s+/', $deviceName)[0] ?? $deviceName;
+                    if ($firstToken !== '') {
+                        $nameRes = $this->api->get("/Device?organization={$this->orgId}&device-name=" . urlencode($firstToken) . "&_count=50");
+                        $found = self::findMatchingResourceId($nameRes, $system, $value);
+                        if ($found !== null) {
+                            return $found;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        if ($fhirType === 'DeviceUseStatement') {
+            $patId = self::extractRefId($payload['subject']['reference'] ?? null, 'Patient');
+            if ($patId === null) {
+                return null;
+            }
+            $res = $this->api->get("/DeviceUseStatement?subject={$patId}&_count=100");
+            return self::findMatchingResourceId($res, $system, $value);
+        }
+
+        if ($fhirType === 'MedicationStatement') {
+            $patId = self::extractRefId($payload['subject']['reference'] ?? null, 'Patient');
+            if ($patId === null) {
+                return null;
+            }
+            $encId = self::extractRefId($payload['context']['reference'] ?? null, 'Encounter');
+            $ep = "/MedicationStatement?subject={$patId}" . ($encId !== null ? "&context={$encId}" : '') . '&_count=100';
+            $res = $this->api->get($ep);
+            return self::findMatchingResourceId($res, $system, $value);
+        }
+
+        if ($fhirType === 'Composition') {
+            $encId = self::extractRefId($payload['encounter']['reference'] ?? null, 'Encounter');
+            if ($encId === null) {
+                return null;
+            }
+            $res = $this->api->get("/Composition?encounter={$encId}&_count=100");
+            return self::findMatchingResourceId($res, $system, $value);
+        }
+
+        return null;
+    }
+
+    private function extractPatientIdFromContext(array $contextEntries): ?string
+    {
+        foreach ($contextEntries as $entry) {
+            $res = is_array($entry) ? ($entry['resource'] ?? $entry) : null;
+            if (!is_array($res)) {
+                continue;
+            }
+            $patId = self::extractRefId($res['subject']['reference'] ?? null, 'Patient')
+                ?? self::extractRefId($res['patient']['reference'] ?? null, 'Patient');
+            if ($patId !== null) {
+                return $patId;
+            }
+        }
+        return null;
+    }
+
+    private static function extractRefId(mixed $ref, string $expectedType): ?string
+    {
+        if (!is_string($ref) || $ref === '' || str_starts_with($ref, 'urn:uuid:')) {
+            return null;
+        }
+        $prefix = $expectedType . '/';
+        if (!str_starts_with($ref, $prefix)) {
+            return null;
+        }
+        $id = trim(substr($ref, strlen($prefix)));
+        if ($id === '' || $id === '-' || str_starts_with($id, 'ref:')) {
+            return null;
+        }
+        return $id;
+    }
+
+    private static function findMatchingResourceId(array $res, string $system, string $value): ?string
+    {
+        if (empty($res['success']) || empty($res['data']['entry']) || !is_array($res['data']['entry'])) {
+            return null;
+        }
+        foreach ($res['data']['entry'] as $entry) {
+            $r = $entry['resource'] ?? null;
+            if (is_array($r) && !empty($r['id']) && self::matchesIdentifier($r, $system, $value)) {
+                return (string) $r['id'];
+            }
+        }
+        return null;
+    }
+
+    private static function matchesIdentifier(array $resource, string $system, string $value): bool
+    {
+        $idNode = $resource['identifier'] ?? null;
+        if (!is_array($idNode)) {
+            return false;
+        }
+        $list = isset($idNode['value']) ? [$idNode] : $idNode;
+        foreach ($list as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            if ((string) ($item['value'] ?? '') === $value && ($system === '' || (string) ($item['system'] ?? '') === $system)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function matchesIdentifierValue(array $resource, string $value): bool
+    {
+        return self::matchesIdentifier($resource, '', $value);
     }
 
     private function pruneBadEntries(array $entries, array $metas, array $badFullUrls): array

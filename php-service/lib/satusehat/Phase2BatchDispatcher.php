@@ -68,7 +68,7 @@ final class Phase2BatchDispatcher
         $existingId   = trim((string) ($item['existing_id'] ?? ''));
         $payload      = $item['payload'] ?? null;
 
-        if ($resourceType === '' || $localKey === '' || $existingId === '' || !is_array($payload)) {
+        if ($resourceType === '' || $localKey === '' || $existingId === '' || !is_array($payload) || empty($payload['resourceType'])) {
             return false;
         }
         if ($this->stateStore->isEntryBlocked($resourceType, $localKey)) {
@@ -94,12 +94,12 @@ final class Phase2BatchDispatcher
             'hash'          => $hash,
         ];
 
+        $targetKey = "{$fhirType}/{$existingId}";
         if ($fhirType === 'EpisodeOfCare' && !empty($entry['patch_ops']) && is_array($entry['patch_ops'])) {
-            $this->patchQueue[] = $entry;
+            $this->patchQueue[$targetKey] = $entry;
         } else {
             // Deduplicate by Resource/id within the pending queue so HAPI never
             // rejects multiple write operations on the same resource in 1 Bundle.
-            $targetKey = "{$fhirType}/{$existingId}";
             $this->putQueue[$targetKey] = $entry;
         }
 
@@ -137,7 +137,7 @@ final class Phase2BatchDispatcher
         }
 
         // 1. Direct targeted PATCH items (EpisodeOfCare)
-        foreach ($this->patchQueue as $item) {
+        foreach (array_values($this->patchQueue) as $item) {
             $endpoint = '/' . $item['fhir_type'] . '/' . $item['existing_id'];
             $res = $this->api->patch($endpoint, $item['patch_ops'], null);
             if (!empty($res['success'])) {

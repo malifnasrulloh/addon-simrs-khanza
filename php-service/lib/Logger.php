@@ -19,6 +19,8 @@ class Logger
     private string $logFile;
     private string $logDir;
     private string $prefix;
+    private string $logSuffix = '';
+    private string $logDate = '';
     private int $minLevel;
     private bool $verbose;
     private bool $echoWeb;
@@ -57,8 +59,9 @@ class Logger
             exit(1);
         }
 
-        $suffix = (php_sapi_name() === 'cli') ? '' : '_web';
-        $this->logFile  = $this->logDir . '/' . $serviceName . '_' . date('Y-m-d') . $suffix . '.log';
+        $this->logSuffix = (php_sapi_name() === 'cli') ? '' : '_web';
+        $this->logDate   = date('Y-m-d');
+        $this->logFile   = $this->logDir . '/' . $serviceName . '_' . $this->logDate . $this->logSuffix . '.log';
         $this->minLevel = self::LEVELS[strtoupper($level)] ?? 1;
         $this->verbose  = $verbose;
 
@@ -127,13 +130,23 @@ class Logger
         $ts = date('Y-m-d H:i:s');
         $line = "[{$ts}] [{$level}] {$message}";
 
+        $today = date('Y-m-d');
+        if ($today !== $this->logDate) {
+            $this->logDate = $today;
+            $this->logFile = $this->logDir . '/' . $this->prefix . '_' . $this->logDate . $this->logSuffix . '.log';
+        }
+
         // Persistent handle: open once per log file, keep it across writes.
         // Reopen only when the (date-rotated) filename changes.
         if (!is_resource($this->fh) || $this->fhFile !== $this->logFile) {
             if (is_resource($this->fh)) {
                 fclose($this->fh);
             }
+            $isNew = !file_exists($this->logFile);
             $this->fh = @fopen($this->logFile, 'ab');
+            if ($isNew && is_resource($this->fh)) {
+                @chmod($this->logFile, 0644);
+            }
             $this->fhFile = $this->logFile;
         }
 

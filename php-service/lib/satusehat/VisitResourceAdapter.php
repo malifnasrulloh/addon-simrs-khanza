@@ -111,6 +111,10 @@ final class VisitResourceAdapter
             array $payload,
             ?array $patchOps = null
         ) use (&$createItems, &$updateItems, &$held): void {
+            if (empty($payload) || empty($payload['resourceType'])) {
+                $held[] = ['item' => ['resource_type' => $logicalType, 'local_key' => $localKey], 'reason' => 'empty_payload'];
+                return;
+            }
             if ($this->stateStore->isEntryBlocked($logicalType, $localKey)) {
                 $held[] = ['item' => ['resource_type' => $logicalType, 'local_key' => $localKey], 'reason' => 'blocked_in_sqlite'];
                 return;
@@ -487,14 +491,31 @@ final class VisitResourceAdapter
             ");
             $stmt->execute([$noRawat]);
             $hasDischarge = !empty($visit['tgl_keluar']);
-            $status = $hasDischarge ? 'finished' : 'active';
+            $seenEocKeys = [];
+            $seenEocIds = [];
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $type = EpisodeOfCareType::fromIcdCode((string) ($row['kd_penyakit'] ?? ''));
                 if ($type === null) {
                     continue;
                 }
-                $ctx = array_merge($visit, $row);
+                $localKey = "{$noRawat}|{$row['kd_penyakit']}|{$row['status']}";
                 $existingId = trim((string) ($row['id_episode_of_care'] ?? ''));
+                if ($existingId === '-') {
+                    $existingId = '';
+                }
+                // Deduplicate duplicate rows in satu_sehat_episode_of_care (no UNIQUE index on table)
+                if (isset($seenEocKeys[$localKey]) || ($existingId !== '' && isset($seenEocIds[$existingId]))) {
+                    continue;
+                }
+                $seenEocKeys[$localKey] = true;
+                if ($existingId !== '') {
+                    $seenEocIds[$existingId] = true;
+                }
+
+                // SATUSEHAT Rule 10110 forbids POSTing a new EpisodeOfCare directly with status='finished'.
+                // Create as 'active' first; subsequent Phase 2 sync will PATCH it to 'finished'.
+                $status = ($existingId !== '' && $hasDischarge) ? 'finished' : 'active';
+                $ctx = array_merge($visit, $row);
                 $diagnoses = !empty($row['id_condition']) ? [['id_condition' => $row['id_condition'], 'nm_penyakit' => $row['nm_penyakit'] ?? '']] : [];
                 $payload = SatuSehatPayloadBuilder::episodeOfCare(
                     $this->config->orgId,
@@ -519,7 +540,6 @@ final class VisitResourceAdapter
                         $patchOps[] = ['op' => 'replace', 'path' => '/diagnosis', 'value' => $payload['diagnosis']];
                     }
                 }
-                $localKey = "{$noRawat}|{$row['kd_penyakit']}|{$row['status']}";
                 $routeItem('EpisodeOfCare', $localKey, $existingId, [
                     'table'  => 'satu_sehat_episode_of_care',
                     'id_col' => 'id_episode_of_care',
@@ -572,6 +592,9 @@ final class VisitResourceAdapter
                         $ttvRow = $row;
                         $ttvRow['value'] = $val;
                         $payload = SatuSehatPayloadBuilder::observationTTV($ttvRow, $idPasien, $examinerIhs, $def, $existingId);
+                        if (empty($payload) || empty($payload['resourceType'])) {
+                            continue;
+                        }
                         $localKey = "{$noRawat}|{$row['tgl_perawatan']}|{$row['jam_rawat']}|{$statusRawat}|{$ttvKey}";
                         $routeItem('ObservationTTV', $localKey, $existingId, [
                             'table'  => $def['state_table'],
