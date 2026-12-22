@@ -177,7 +177,8 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
         callable $routeItem
     ): void {
         $st = $this->mysql->prepare("
-            SELECT dpo.tgl_perawatan, MAX(dpo.jam) AS jam, dpo.kode_brng, dpo.status,
+            SELECT dpo.tgl_perawatan, MAX(dpo.jam) AS jam, dpo.kode_brng,
+                   CASE WHEN MAX(CASE WHEN LOWER(dpo.status) = 'ranap' THEN 1 ELSE 0 END) = 1 THEN 'Ranap' ELSE 'Ralan' END AS status,
                    SUM(dpo.jml) AS total_jml, db.nama_brng, db.kode_sat,
                    smo.obat_code, smo.obat_display
             FROM detail_pemberian_obat dpo
@@ -186,7 +187,7 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
             WHERE dpo.no_rawat = ?
               AND dpo.jml > 0
               AND smo.obat_code IS NOT NULL AND smo.obat_code != ''
-            GROUP BY dpo.tgl_perawatan, dpo.kode_brng, dpo.status, db.nama_brng, db.kode_sat, smo.obat_code, smo.obat_display
+            GROUP BY dpo.tgl_perawatan, dpo.kode_brng, db.nama_brng, db.kode_sat, smo.obat_code, smo.obat_display
             ORDER BY dpo.tgl_perawatan ASC
             LIMIT 25
         ");
@@ -376,7 +377,8 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
     ): void {
         try {
             $st = $this->mysql->prepare("
-                SELECT dpo.tgl_perawatan, MAX(dpo.jam) AS jam, dpo.kode_brng, dpo.status,
+                SELECT dpo.tgl_perawatan, MAX(dpo.jam) AS jam, dpo.kode_brng,
+                       GROUP_CONCAT(DISTINCT dpo.status ORDER BY dpo.status SEPARATOR '/') AS status,
                        SUM(dpo.jml) AS total_jml, db.nama_brng, db.kode_sat,
                        sma.alkes_code, sma.alkes_system, sma.alkes_display
                 FROM detail_pemberian_obat dpo
@@ -385,7 +387,7 @@ final class PharmacyExtendedModule implements PlaybookModuleInterface
                 WHERE dpo.no_rawat = ?
                   AND dpo.jml > 0
                   AND sma.alkes_code IS NOT NULL AND sma.alkes_code != ''
-                GROUP BY dpo.tgl_perawatan, dpo.kode_brng, dpo.status, db.nama_brng, db.kode_sat, sma.alkes_code, sma.alkes_system, sma.alkes_display
+                GROUP BY dpo.tgl_perawatan, dpo.kode_brng, db.nama_brng, db.kode_sat, sma.alkes_code, sma.alkes_system, sma.alkes_display
                 ORDER BY dpo.tgl_perawatan ASC
             ");
             $st->execute([$noRawat]);

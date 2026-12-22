@@ -337,7 +337,7 @@ final class VisitBundleBuilder
             return null;
         }
         foreach ($node as $k => $v) {
-            if ($k === 'reference' && is_string($v) && preg_match('#^[A-Za-z]+/[-\s]*$#', trim($v)) === 1) {
+            if ($k === 'reference' && is_string($v) && preg_match('#^[A-Za-z]+/(?:[-\s]*$|ref:)#', trim($v)) === 1) {
                 return trim($v);
             }
             if (is_array($v) && ($found = self::findDanglingReference($v)) !== null) {

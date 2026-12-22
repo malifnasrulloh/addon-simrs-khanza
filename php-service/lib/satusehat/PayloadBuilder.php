@@ -3678,19 +3678,36 @@ class SatuSehatPayloadBuilder
         array $fallbackPreferences = [],
         bool $dateOnly = false
     ): string {
+        $maxYear = (int) gmdate('Y') + 1;
+        $isValidClinicalDate = static function (?\DateTimeImmutable $cand) use ($maxYear): bool {
+            if ($cand === null) {
+                return false;
+            }
+            $y = (int) $cand->format('Y');
+            // Guard against typo years (e.g., 0202-05-25) rejected by SATUSEHAT Rules 10295/10296
+            return $y >= 2015 && $y <= $maxYear;
+        };
+
         $dt = \SatuSehatDateTime::parse($datePart, $timePart);
+        if (!$isValidClinicalDate($dt)) {
+            $dt = null;
+        }
 
         if ($dt === null) {
             foreach ($fallbackPreferences as $pref) {
-                $dt = \SatuSehatDateTime::parse($row[$pref[0]] ?? null, $row[$pref[1]] ?? null);
-                if ($dt !== null) {
+                $cand = \SatuSehatDateTime::parse($row[$pref[0]] ?? null, $row[$pref[1]] ?? null);
+                if ($isValidClinicalDate($cand)) {
+                    $dt = $cand;
                     break;
                 }
             }
         }
 
         if ($dt === null) {
-            $dt = \SatuSehatDateTime::parse($row['tgl_registrasi'] ?? null, $row['jam_reg'] ?? null);
+            $cand = \SatuSehatDateTime::parse($row['tgl_registrasi'] ?? null, $row['jam_reg'] ?? null);
+            if ($isValidClinicalDate($cand)) {
+                $dt = $cand;
+            }
         }
 
         if ($dt === null) {

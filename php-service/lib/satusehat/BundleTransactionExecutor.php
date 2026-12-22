@@ -168,6 +168,7 @@ final class BundleTransactionExecutor
                                     if (!empty($m['persist_keys'])) {
                                         $this->persistId($m['persist_keys'], $recoveredId);
                                     }
+                                    $this->stateStore->clearEntryFailure($m['resource_type'], $m['local_key']);
                                     if (!empty($m['canonical_hash'])) {
                                         $this->stateStore->savePayloadHash($m['resource_type'], $m['local_key'], $m['canonical_hash'], 'synced');
                                     }
@@ -332,6 +333,7 @@ final class BundleTransactionExecutor
                 if (!empty($meta['persist_keys'])) {
                     $this->persistId($meta['persist_keys'], $newId);
                 }
+                $this->stateStore->clearEntryFailure($meta['resource_type'], $meta['local_key']);
                 if (!empty($meta['canonical_hash'])) {
                     $this->stateStore->savePayloadHash($meta['resource_type'], $meta['local_key'], $meta['canonical_hash'], 'synced');
                 }
@@ -352,6 +354,7 @@ final class BundleTransactionExecutor
                     if (!empty($meta['persist_keys'])) {
                         $this->persistId($meta['persist_keys'], $recoveredId);
                     }
+                    $this->stateStore->clearEntryFailure($meta['resource_type'], $meta['local_key']);
                     if (!empty($meta['canonical_hash'])) {
                         $this->stateStore->savePayloadHash($meta['resource_type'], $meta['local_key'], $meta['canonical_hash'], 'synced');
                     }
@@ -411,6 +414,7 @@ final class BundleTransactionExecutor
             if (!empty($meta['persist_keys'])) {
                 $this->persistId($meta['persist_keys'], $id);
             }
+            $this->stateStore->clearEntryFailure($meta['resource_type'], $meta['local_key']);
             if (!empty($meta['canonical_hash'])) {
                 $this->stateStore->savePayloadHash($meta['resource_type'], $meta['local_key'], $meta['canonical_hash'], 'synced');
             }
@@ -669,7 +673,7 @@ final class BundleTransactionExecutor
 
             // 2. Fallback: recent organization Devices sorted newest-first
             if ($this->orgId !== '') {
-                $devRes = $this->cachedGet("/Device?organization={$this->orgId}&_sort=-_lastUpdated&_count=50");
+                $devRes = $this->cachedGet("/Device?organization={$this->orgId}&_sort=-_lastUpdated&_count=100");
                 $found = self::findMatchingResourceId($devRes, $system, $value);
                 if ($found !== null) {
                     return $found;
@@ -679,7 +683,7 @@ final class BundleTransactionExecutor
                 if ($deviceName !== '') {
                     $firstToken = preg_split('/\s+/', $deviceName)[0] ?? $deviceName;
                     if ($firstToken !== '') {
-                        $nameRes = $this->cachedGet("/Device?organization={$this->orgId}&device-name=" . urlencode($firstToken) . "&_count=50");
+                        $nameRes = $this->cachedGet("/Device?organization={$this->orgId}&device-name=" . urlencode($firstToken) . "&_sort=-_lastUpdated&_count=100");
                         $found = self::findMatchingResourceId($nameRes, $system, $value);
                         if ($found !== null) {
                             return $found;

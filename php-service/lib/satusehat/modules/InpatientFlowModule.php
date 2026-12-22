@@ -85,10 +85,22 @@ final class InpatientFlowModule implements PlaybookModuleInterface
 
         foreach ($rows as $row) {
             $dtKey = trim((string) ($row['tanggal_masuk'] ?? ''));
-            $iso = PlaybookHelper::toUtcIso($row['tanggal_pindah'] ?? $dtKey, $visit['tgl_registrasi'] ?? null);
+            $isoPre = PlaybookHelper::toUtcIso($dtKey !== '' ? $dtKey : ($row['tanggal_pindah'] ?? null), $visit['tgl_registrasi'] ?? null);
+            $isoPost = PlaybookHelper::toUtcIso($row['tanggal_pindah'] ?? $dtKey, $visit['tgl_registrasi'] ?? null);
+            // SATUSEHAT deduplicates Observation by (subject, encounter, code, effectiveDateTime).
+            // Ensure pre-transfer and post-transfer vitals never share an identical effectiveDateTime.
+            if ($isoPost === $isoPre) {
+                try {
+                    $isoPost = (new \DateTimeImmutable($isoPre))->modify('+60 seconds')->format('Y-m-d\TH:i:s\+00:00');
+                } catch (\Throwable $e) {
+                    // keep fallback
+                }
+            }
+            $iso = $isoPost;
             $perfId = PlaybookHelper::resolvePractitionerId($this->db, $row['serah_ktp'] ?? ($row['terima_ktp'] ?? ''), $idDokter);
 
             foreach (['pre' => 'sebelum_transfer', 'post' => 'sesudah_transfer'] as $phase => $suffix) {
+                $phaseIso = $phase === 'pre' ? $isoPre : $isoPost;
                 foreach ($vitalDefs as $metric => [$loincCode, $loincDisp, $unit, $ucum, $min, $max]) {
                     $col = "{$metric}_{$suffix}";
                     $val = PlaybookHelper::parsePositiveFloat($row[$col] ?? null, $min, $max);
@@ -103,7 +115,7 @@ final class InpatientFlowModule implements PlaybookModuleInterface
                         'vital-signs',
                         'Vital Signs',
                         [['system' => 'http://loinc.org', 'code' => $loincCode, 'display' => $loincDisp]],
-                        $iso,
+                        $phaseIso,
                         ['valueQuantity' => ['value' => $val, 'unit' => $unit, 'system' => 'http://unitsofmeasure.org', 'code' => $ucum]]
                     );
                     PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|transfer_obs|{$dtKey}|{$metric}_{$phase}", $obs);
@@ -117,7 +129,7 @@ final class InpatientFlowModule implements PlaybookModuleInterface
                         $obsSys = PlaybookHelper::buildObservation(
                             $idPasien, $patientName, $perfId, $encRef, 'vital-signs', 'Vital Signs',
                             [['system' => 'http://loinc.org', 'code' => '8480-6', 'display' => 'Systolic blood pressure']],
-                            $iso, ['valueQuantity' => ['value' => $sys, 'unit' => 'mmHg', 'system' => 'http://unitsofmeasure.org', 'code' => 'mm[Hg]']]
+                            $phaseIso, ['valueQuantity' => ['value' => $sys, 'unit' => 'mmHg', 'system' => 'http://unitsofmeasure.org', 'code' => 'mm[Hg]']]
                         );
                         PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|transfer_obs|{$dtKey}|td_sys_{$phase}", $obsSys);
                     }
@@ -125,7 +137,7 @@ final class InpatientFlowModule implements PlaybookModuleInterface
                         $obsDia = PlaybookHelper::buildObservation(
                             $idPasien, $patientName, $perfId, $encRef, 'vital-signs', 'Vital Signs',
                             [['system' => 'http://loinc.org', 'code' => '8462-4', 'display' => 'Diastolic blood pressure']],
-                            $iso, ['valueQuantity' => ['value' => $dia, 'unit' => 'mmHg', 'system' => 'http://unitsofmeasure.org', 'code' => 'mm[Hg]']]
+                            $phaseIso, ['valueQuantity' => ['value' => $dia, 'unit' => 'mmHg', 'system' => 'http://unitsofmeasure.org', 'code' => 'mm[Hg]']]
                         );
                         PlaybookHelper::emitModuleItem($this->stateStore, $routeItem, $this->moduleKey(), 'Observation', 'Observation', "{$noRawat}|transfer_obs|{$dtKey}|td_dia_{$phase}", $obsDia);
                     }
