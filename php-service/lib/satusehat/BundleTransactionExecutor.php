@@ -622,28 +622,198 @@ final class BundleTransactionExecutor
     private function tryRecoverDuplicateByIdentifier(string $fhirType, array $payload, array $contextEntries = []): ?string
     {
         $idNode = $payload['identifier'] ?? null;
-        if (!is_array($idNode)) {
-            return null;
-        }
-        $first = isset($idNode['system']) ? $idNode : ($idNode[0] ?? null);
-        if (!is_array($first) || empty($first['system']) || empty($first['value'])) {
-            return null;
-        }
-        $system = (string) $first['system'];
-        $value  = (string) $first['value'];
+        if (is_array($idNode)) {
+            $first = isset($idNode['system']) ? $idNode : ($idNode[0] ?? null);
+            if (is_array($first) && !empty($first['system']) && !empty($first['value'])) {
+                $system = (string) $first['system'];
+                $value  = (string) $first['value'];
 
-        // SATUSEHAT Kemenkes rejects pipe ('|') inside identifier token value with HTTP 400 invalid_query.
-        // Never hit GET /<Type>?identifier=... when value contains '|'; use live-verified fallback queries.
-        if (str_contains($value, '|')) {
-            return $this->tryRecoverDuplicateWithPipeFallback($fhirType, $payload, $system, $value, $contextEntries);
+                // SATUSEHAT Kemenkes rejects pipe ('|') inside identifier token value with HTTP 400 invalid_query.
+                // Never hit GET /<Type>?identifier=... when value contains '|'; use live-verified fallback queries.
+                if (str_contains($value, '|')) {
+                    $found = $this->tryRecoverDuplicateWithPipeFallback($fhirType, $payload, $system, $value, $contextEntries);
+                    if ($found !== null) {
+                        return $found;
+                    }
+                } else {
+                    $query = urlencode($system . '|' . $value);
+                    $res = $this->api->get("/{$fhirType}?identifier={$query}");
+                    if (!empty($res['success']) && !empty($res['data']['entry'][0]['resource']['id'])) {
+                        return (string) $res['data']['entry'][0]['resource']['id'];
+                    }
+                }
+            }
         }
 
-        $query = urlencode($system . '|' . $value);
-        $res = $this->api->get("/{$fhirType}?identifier={$query}");
-        if (!empty($res['success']) && !empty($res['data']['entry'][0]['resource']['id'])) {
-            return (string) $res['data']['entry'][0]['resource']['id'];
+        // Fallback for Playbook resources created without an identifier (e.g. Procedure, Observation,
+        // ServiceRequest, RiskAssessment, Goal, MedicationAdministration, NutritionOrder).
+        return $this->tryRecoverDuplicateByContext($fhirType, $payload, $contextEntries);
+    }
+
+    private function tryRecoverDuplicateByContext(string $fhirType, array $payload, array $contextEntries = []): ?string
+    {
+        $encId = self::extractRefId($payload['encounter']['reference'] ?? null, 'Encounter')
+            ?? self::extractRefId($payload['context']['reference'] ?? null, 'Encounter');
+        $patId = self::extractRefId($payload['subject']['reference'] ?? null, 'Patient')
+            ?? self::extractRefId($payload['patient']['reference'] ?? null, 'Patient')
+            ?? $this->extractPatientIdFromContext($contextEntries);
+        $targetCode = (string) ($payload['code']['coding'][0]['code'] ?? '');
+
+        if ($fhirType === 'Procedure' && $encId !== null && $targetCode !== '') {
+            $res = $this->cachedGet("/Procedure?encounter={$encId}&_count=100");
+            $targetDt = (string) ($payload['performedPeriod']['start'] ?? ($payload['performedDateTime'] ?? ''));
+            return self::matchByCodeAndTime($res, $targetCode, ['performedPeriod.start', 'performedDateTime'], $targetDt, true);
         }
+
+        if ($fhirType === 'Observation' && $encId !== null && $targetCode !== '') {
+            $res = $this->cachedGet("/Observation?encounter={$encId}&code=" . urlencode($targetCode) . '&_count=100');
+            $targetDt = (string) ($payload['effectiveDateTime'] ?? '');
+            return self::matchByCodeAndTime($res, $targetCode, ['effectiveDateTime'], $targetDt, false);
+        }
+
+        if ($fhirType === 'ServiceRequest' && $encId !== null && $targetCode !== '') {
+            $res = $this->cachedGet("/ServiceRequest?encounter={$encId}&_count=100");
+            $targetDt = (string) ($payload['authoredOn'] ?? '');
+            return self::matchByCodeAndTime($res, $targetCode, ['authoredOn'], $targetDt, true);
+        }
+
+        if ($fhirType === 'RiskAssessment' && $patId !== null && $encId !== null) {
+            $res = $this->cachedGet("/RiskAssessment?subject={$patId}&_count=100");
+            $targetDt = (string) ($payload['occurrenceDateTime'] ?? '');
+            $candidates = [];
+            foreach ($res['data']['entry'] ?? [] as $entry) {
+                $r = $entry['resource'] ?? null;
+                if (!is_array($r) || empty($r['id'])) {
+                    continue;
+                }
+                if (($r['encounter']['reference'] ?? '') !== "Encounter/{$encId}") {
+                    continue;
+                }
+                $rc = (string) ($r['code']['coding'][0]['code'] ?? '');
+                if ($targetCode !== '' && $rc !== '' && $rc !== $targetCode) {
+                    continue;
+                }
+                $rdt = (string) ($r['occurrenceDateTime'] ?? '');
+                if ($targetDt !== '' && $rdt !== '' && self::isoEpochEquals($targetDt, $rdt)) {
+                    return (string) $r['id'];
+                }
+                $candidates[] = (string) $r['id'];
+            }
+            return count($candidates) === 1 ? $candidates[0] : null;
+        }
+
+        if ($fhirType === 'Goal' && $patId !== null) {
+            $res = $this->cachedGet("/Goal?subject={$patId}&_count=100");
+            $targetDesc = strtolower(trim((string) ($payload['description']['text'] ?? '')));
+            $targetStart = (string) ($payload['startDate'] ?? '');
+            $candidates = [];
+            foreach ($res['data']['entry'] ?? [] as $entry) {
+                $r = $entry['resource'] ?? null;
+                if (!is_array($r) || empty($r['id'])) {
+                    continue;
+                }
+                $rd = strtolower(trim((string) ($r['description']['text'] ?? '')));
+                $rs = (string) ($r['startDate'] ?? '');
+                if ($targetDesc !== '' && $rd === $targetDesc && ($targetStart === '' || $rs === $targetStart)) {
+                    return (string) $r['id'];
+                }
+                if ($targetStart !== '' && $rs === $targetStart) {
+                    $candidates[] = (string) $r['id'];
+                }
+            }
+            return count($candidates) === 1 ? $candidates[0] : null;
+        }
+
+        if ($fhirType === 'MedicationAdministration' && $patId !== null && $encId !== null) {
+            $res = $this->cachedGet("/MedicationAdministration?subject={$patId}&_count=100");
+            $targetDt = (string) ($payload['effectiveDateTime'] ?? '');
+            $targetKfa = (string) ($payload['contained'][0]['code']['coding'][0]['code'] ?? '');
+            $candidates = [];
+            foreach ($res['data']['entry'] ?? [] as $entry) {
+                $r = $entry['resource'] ?? null;
+                if (!is_array($r) || empty($r['id'])) {
+                    continue;
+                }
+                if (($r['context']['reference'] ?? '') !== "Encounter/{$encId}") {
+                    continue;
+                }
+                $rKfa = (string) ($r['contained'][0]['code']['coding'][0]['code'] ?? '');
+                if ($targetKfa !== '' && $rKfa !== '' && $rKfa !== $targetKfa) {
+                    continue;
+                }
+                $rdt = (string) ($r['effectiveDateTime'] ?? '');
+                if ($targetDt !== '' && $rdt !== '' && self::isoEpochEquals($targetDt, $rdt)) {
+                    return (string) $r['id'];
+                }
+                $candidates[] = (string) $r['id'];
+            }
+            return count($candidates) === 1 ? $candidates[0] : null;
+        }
+
+        if ($fhirType === 'NutritionOrder' && $encId !== null) {
+            $res = $this->cachedGet("/NutritionOrder?encounter={$encId}&_count=100");
+            $targetDt = (string) ($payload['dateTime'] ?? '');
+            $candidates = [];
+            foreach ($res['data']['entry'] ?? [] as $entry) {
+                $r = $entry['resource'] ?? null;
+                if (!is_array($r) || empty($r['id'])) {
+                    continue;
+                }
+                $rdt = (string) ($r['dateTime'] ?? '');
+                if ($targetDt !== '' && $rdt !== '' && self::isoEpochEquals($targetDt, $rdt)) {
+                    return (string) $r['id'];
+                }
+                $candidates[] = (string) $r['id'];
+            }
+            return count($candidates) === 1 ? $candidates[0] : null;
+        }
+
         return null;
+    }
+
+    /**
+     * @param list<string> $timePaths
+     */
+    private static function matchByCodeAndTime(
+        array $res,
+        string $targetCode,
+        array $timePaths,
+        string $targetDt,
+        bool $allowSingleCodeMatch
+    ): ?string {
+        if (empty($res['success']) || empty($res['data']['entry']) || !is_array($res['data']['entry'])) {
+            return null;
+        }
+        $codeMatches = [];
+        foreach ($res['data']['entry'] as $entry) {
+            $r = $entry['resource'] ?? null;
+            if (!is_array($r) || empty($r['id'])) {
+                continue;
+            }
+            $rc = (string) ($r['code']['coding'][0]['code'] ?? '');
+            if ($rc !== $targetCode) {
+                continue;
+            }
+            $codeMatches[] = (string) $r['id'];
+            if ($targetDt !== '') {
+                foreach ($timePaths as $tp) {
+                    $val = $tp === 'performedPeriod.start'
+                        ? (string) ($r['performedPeriod']['start'] ?? '')
+                        : (string) ($r[$tp] ?? '');
+                    if ($val !== '' && self::isoEpochEquals($targetDt, $val)) {
+                        return (string) $r['id'];
+                    }
+                }
+            }
+        }
+        return ($allowSingleCodeMatch && count($codeMatches) === 1) ? $codeMatches[0] : null;
+    }
+
+    private static function isoEpochEquals(string $a, string $b): bool
+    {
+        $ta = strtotime($a);
+        $tb = strtotime($b);
+        return $ta !== false && $tb !== false && $ta === $tb;
     }
 
     private function tryRecoverDuplicateWithPipeFallback(
