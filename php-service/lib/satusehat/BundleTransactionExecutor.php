@@ -668,13 +668,23 @@ final class BundleTransactionExecutor
         if ($fhirType === 'Observation' && $encId !== null && $targetCode !== '') {
             $res = $this->cachedGet("/Observation?encounter={$encId}&code=" . urlencode($targetCode) . '&_count=100');
             $targetDt = (string) ($payload['effectiveDateTime'] ?? '');
-            return self::matchByCodeAndTime($res, $targetCode, ['effectiveDateTime'], $targetDt, false);
+            $exact = self::matchByCodeAndTime($res, $targetCode, ['effectiveDateTime'], $targetDt, false);
+            if ($exact !== null) {
+                return $exact;
+            }
+            // Fallback ±60s window ONLY when a single unique candidate matches on encounter + code
+            return self::matchByCodeAndTimeWindow($res, $targetCode, ['effectiveDateTime'], $targetDt, 60);
         }
 
         if ($fhirType === 'ServiceRequest' && $encId !== null && $targetCode !== '') {
             $res = $this->cachedGet("/ServiceRequest?encounter={$encId}&_count=100");
             $targetDt = (string) ($payload['authoredOn'] ?? '');
-            return self::matchByCodeAndTime($res, $targetCode, ['authoredOn'], $targetDt, true);
+            $exact = self::matchByCodeAndTime($res, $targetCode, ['authoredOn'], $targetDt, true);
+            if ($exact !== null) {
+                return $exact;
+            }
+            // For SKDP/SPRI entries without authoredOn, disambiguate using occurrenceDateTime / note / patientInstruction
+            return self::matchServiceRequestFallback($res, $payload, $targetCode);
         }
 
         if ($fhirType === 'RiskAssessment' && $patId !== null && $encId !== null) {
@@ -725,27 +735,36 @@ final class BundleTransactionExecutor
         }
 
         if ($fhirType === 'MedicationAdministration' && $patId !== null && $encId !== null) {
-            $res = $this->cachedGet("/MedicationAdministration?subject={$patId}&_count=100");
             $targetDt = (string) ($payload['effectiveDateTime'] ?? '');
             $targetKfa = (string) ($payload['contained'][0]['code']['coding'][0]['code'] ?? '');
+            $nextEp = "/MedicationAdministration?subject={$patId}&_count=100";
+            $pages = 0;
             $candidates = [];
-            foreach ($res['data']['entry'] ?? [] as $entry) {
-                $r = $entry['resource'] ?? null;
-                if (!is_array($r) || empty($r['id'])) {
-                    continue;
+            while ($nextEp !== null && $pages < 5) {
+                $pages++;
+                $res = $this->cachedGet($nextEp);
+                if (empty($res['success']) || !is_array($res['data'] ?? null)) {
+                    break;
                 }
-                if (($r['context']['reference'] ?? '') !== "Encounter/{$encId}") {
-                    continue;
+                foreach ($res['data']['entry'] ?? [] as $entry) {
+                    $r = $entry['resource'] ?? null;
+                    if (!is_array($r) || empty($r['id'])) {
+                        continue;
+                    }
+                    if (($r['context']['reference'] ?? '') !== "Encounter/{$encId}") {
+                        continue;
+                    }
+                    $rKfa = (string) ($r['contained'][0]['code']['coding'][0]['code'] ?? '');
+                    if ($targetKfa !== '' && $rKfa !== '' && $rKfa !== $targetKfa) {
+                        continue;
+                    }
+                    $rdt = (string) ($r['effectiveDateTime'] ?? '');
+                    if ($targetDt !== '' && $rdt !== '' && self::isoEpochEquals($targetDt, $rdt)) {
+                        return (string) $r['id'];
+                    }
+                    $candidates[] = (string) $r['id'];
                 }
-                $rKfa = (string) ($r['contained'][0]['code']['coding'][0]['code'] ?? '');
-                if ($targetKfa !== '' && $rKfa !== '' && $rKfa !== $targetKfa) {
-                    continue;
-                }
-                $rdt = (string) ($r['effectiveDateTime'] ?? '');
-                if ($targetDt !== '' && $rdt !== '' && self::isoEpochEquals($targetDt, $rdt)) {
-                    return (string) $r['id'];
-                }
-                $candidates[] = (string) $r['id'];
+                $nextEp = self::extractNextRelativeUrl($res['data']);
             }
             return count($candidates) === 1 ? $candidates[0] : null;
         }
@@ -807,6 +826,90 @@ final class BundleTransactionExecutor
             }
         }
         return ($allowSingleCodeMatch && count($codeMatches) === 1) ? $codeMatches[0] : null;
+    }
+
+    private static function matchByCodeAndTimeWindow(
+        array $res,
+        string $targetCode,
+        array $timePaths,
+        string $targetDt,
+        int $windowSeconds
+    ): ?string {
+        if ($targetDt === '' || empty($res['success']) || empty($res['data']['entry']) || !is_array($res['data']['entry'])) {
+            return null;
+        }
+        $targetTs = strtotime($targetDt);
+        if ($targetTs === false) {
+            return null;
+        }
+        $matches = [];
+        foreach ($res['data']['entry'] as $entry) {
+            $r = $entry['resource'] ?? null;
+            if (!is_array($r) || empty($r['id'])) {
+                continue;
+            }
+            if ((string) ($r['code']['coding'][0]['code'] ?? '') !== $targetCode) {
+                continue;
+            }
+            foreach ($timePaths as $tp) {
+                $val = $tp === 'performedPeriod.start'
+                    ? (string) ($r['performedPeriod']['start'] ?? '')
+                    : (string) ($r[$tp] ?? '');
+                if ($val === '') {
+                    continue;
+                }
+                $ts = strtotime($val);
+                if ($ts !== false && abs($ts - $targetTs) <= $windowSeconds) {
+                    $matches[(string) $r['id']] = true;
+                    break;
+                }
+            }
+        }
+        return count($matches) === 1 ? (string) array_key_first($matches) : null;
+    }
+
+    private static function matchServiceRequestFallback(array $res, array $payload, string $targetCode): ?string
+    {
+        if (empty($res['success']) || empty($res['data']['entry']) || !is_array($res['data']['entry'])) {
+            return null;
+        }
+        $targetText = trim((string) ($payload['code']['text'] ?? ''));
+        $targetOcc = (string) ($payload['occurrenceDateTime'] ?? '');
+        $occCandidates = [];
+        foreach ($res['data']['entry'] as $entry) {
+            $r = $entry['resource'] ?? null;
+            if (!is_array($r) || empty($r['id'])) {
+                continue;
+            }
+            if ((string) ($r['code']['coding'][0]['code'] ?? '') !== $targetCode) {
+                continue;
+            }
+            $rText = trim((string) ($r['code']['text'] ?? ''));
+            if ($targetText !== '' && $rText !== '' && strcasecmp($rText, $targetText) === 0) {
+                return (string) $r['id'];
+            }
+            $rOcc = (string) ($r['occurrenceDateTime'] ?? '');
+            if ($targetOcc !== '' && $rOcc !== '' && self::isoEpochEquals($targetOcc, $rOcc)) {
+                $occCandidates[(string) $r['id']] = true;
+            }
+        }
+        return count($occCandidates) === 1 ? (string) array_key_first($occCandidates) : null;
+    }
+
+    private static function extractNextRelativeUrl(array $bundle): ?string
+    {
+        foreach ($bundle['link'] ?? [] as $link) {
+            if (($link['relation'] ?? '') === 'next' && !empty($link['url']) && is_string($link['url'])) {
+                $url = $link['url'];
+                if (preg_match('#/fhir-r4/v1(/.*)$#', $url, $m)) {
+                    return $m[1];
+                }
+                if (str_starts_with($url, '/')) {
+                    return $url;
+                }
+            }
+        }
+        return null;
     }
 
     private static function isoEpochEquals(string $a, string $b): bool

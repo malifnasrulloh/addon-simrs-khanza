@@ -155,8 +155,49 @@ final class PlaybookHelper
             $payloadWithId = array_merge(['id' => $existingId], $payload);
             $routeItem($logicalType, $localKey, $existingId, $persistKeys, $payloadWithId, null);
         } else {
+            // Inject deterministic non-pipe identifier ONLY on brand-new POSTs (zero hash churn on synced records).
+            $payload = self::attachDeterministicIdentifier($fhirType, $localKey, $payload);
             $routeItem($logicalType, $localKey, '', $persistKeys, $payload, null);
         }
+    }
+
+    /**
+     * Attach a pipe-free deterministic FHIR identifier on newly created Playbook resources
+     * whose SATUSEHAT endpoints support `?identifier=` search (verified live).
+     */
+    public static function attachDeterministicIdentifier(string $fhirType, string $localKey, array $payload): array
+    {
+        if (!empty($payload['identifier'])) {
+            return $payload;
+        }
+        $supported = [
+            'Procedure'                => 'procedure',
+            'ServiceRequest'           => 'servicerequest',
+            'RiskAssessment'           => 'riskassessment',
+            'Goal'                     => 'goal',
+            'MedicationAdministration' => 'medicationadministration',
+            'Observation'              => 'observation',
+        ];
+        if (!isset($supported[$fhirType]) || $localKey === '') {
+            return $payload;
+        }
+        $orgId = '';
+        if (!empty($payload['custodian']['reference']) && str_starts_with((string) $payload['custodian']['reference'], 'Organization/')) {
+            $orgId = substr((string) $payload['custodian']['reference'], 13);
+        } elseif (!empty($payload['managingOrganization']['reference']) && str_starts_with((string) $payload['managingOrganization']['reference'], 'Organization/')) {
+            $orgId = substr((string) $payload['managingOrganization']['reference'], 13);
+        } elseif (defined('SATUSEHAT_PLAYBOOK_ORG_ID') && (string) SATUSEHAT_PLAYBOOK_ORG_ID !== '') {
+            $orgId = (string) SATUSEHAT_PLAYBOOK_ORG_ID;
+        }
+        if ($orgId === '') {
+            return $payload;
+        }
+        $token = 'pb-' . substr(hash('sha256', "{$fhirType}|{$localKey}"), 0, 24);
+        $payload['identifier'] = [[
+            'system' => "http://sys-ids.kemkes.go.id/{$supported[$fhirType]}/{$orgId}",
+            'value'  => $token,
+        ]];
+        return $payload;
     }
 
     /**

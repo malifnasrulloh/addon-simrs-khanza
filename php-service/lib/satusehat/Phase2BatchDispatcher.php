@@ -33,6 +33,8 @@ final class Phase2BatchDispatcher
     private array $patchQueue = [];
     /** @var array<string, array> keyed by "{fhirType}/{existingId}" to prevent duplicate-target error */
     private array $putQueue = [];
+    /** @var array<string, string> per-instance cache for Rule 20007 GET verification ('exists'|'missing'|'unknown') */
+    private array $verifiedNotFoundCache = [];
     private int $skippedCount = 0;
 
     public function __construct(
@@ -141,9 +143,11 @@ final class Phase2BatchDispatcher
             $endpoint = '/' . $item['fhir_type'] . '/' . $item['existing_id'];
             $res = $this->api->patch($endpoint, $item['patch_ops'], null);
             if (!empty($res['success'])) {
+                $this->stateStore->clearEntryFailure($item['resource_type'], $item['local_key']);
                 $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
                 $updated++;
             } elseif ($item['fhir_type'] === 'EpisodeOfCare' && $this->tryResolveEpisodeOfCarePatchConflict($item, $res)) {
+                $this->stateStore->clearEntryFailure($item['resource_type'], $item['local_key']);
                 $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
                 $updated++;
             } else {
@@ -195,6 +199,7 @@ final class Phase2BatchDispatcher
                 }
                 if ($allOk) {
                     foreach ($chunk as $item) {
+                        $this->stateStore->clearEntryFailure($item['resource_type'], $item['local_key']);
                         $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
                         $updated++;
                     }
@@ -215,6 +220,7 @@ final class Phase2BatchDispatcher
                 }
 
                 if (!empty($itemRes['success'])) {
+                    $this->stateStore->clearEntryFailure($item['resource_type'], $item['local_key']);
                     $this->stateStore->savePayloadHash($item['resource_type'], $item['local_key'], $item['hash'], 'synced');
                     $updated++;
                 } else {
@@ -324,23 +330,63 @@ final class Phase2BatchDispatcher
     private function recordEntryFailure(array $item, array $res): void
     {
         $code = (int) ($res['code'] ?? 0);
+        $msg = SatuSehatClient::extractErrorMsg($res);
+
         if ($code === 403) {
             $state = 'permission_denied';
-        } elseif ($code === 404 || str_contains(SatuSehatClient::extractErrorMsg($res), '20007')) {
-            $state = 'not_found';
+        } elseif ($code === 404 || str_contains($msg, '20007')) {
+            $fhirType = (string) ($item['fhir_type'] ?? '');
+            $existingId = (string) ($item['existing_id'] ?? '');
+            $verdict = $this->verifyResourceExistence($fhirType, $existingId);
+            if ($verdict === 'missing') {
+                $state = 'not_found_confirmed';
+            } else {
+                // HTTP 200 (replication lag) or 0/429/5xx (uncertain) => transient backoff
+                $state = 'not_found_transient';
+            }
         } else {
             $cls = SatuSehatClient::classifyError($res);
-            if (!in_array($cls, ['invalid_code', 'failed_rule', 'privacy_error'], true)) {
+            if (class_exists('FailurePolicy') && FailurePolicy::isTransientReason($msg)) {
+                $state = 'transient_error';
+            } elseif (!in_array($cls, ['invalid_code', 'failed_rule', 'privacy_error'], true)) {
                 return;
+            } else {
+                $state = $cls;
             }
-            $state = $cls;
         }
         $this->stateStore->markEntryFailure(
             $item['resource_type'],
             $item['local_key'],
             $state,
-            SatuSehatClient::extractErrorMsg($res)
+            $msg
         );
+    }
+
+    /**
+     * Verify whether a `Rule 20007` target actually exists remotely via GET.
+     *
+     * @return 'exists'|'missing'|'unknown'
+     */
+    private function verifyResourceExistence(string $fhirType, string $existingId): string
+    {
+        if ($fhirType === '' || $existingId === '') {
+            return 'unknown';
+        }
+        $cacheKey = "{$fhirType}/{$existingId}";
+        if (isset($this->verifiedNotFoundCache[$cacheKey])) {
+            return $this->verifiedNotFoundCache[$cacheKey];
+        }
+        $getRes = $this->api->get("/{$cacheKey}");
+        $getCode = (int) ($getRes['code'] ?? 0);
+        if (!empty($getRes['success']) || $getCode === 200) {
+            $verdict = 'exists';
+        } elseif ($getCode === 404) {
+            $verdict = 'missing';
+        } else {
+            $verdict = 'unknown';
+        }
+        $this->verifiedNotFoundCache[$cacheKey] = $verdict;
+        return $verdict;
     }
 
     private static function parseEntryStatus(array $respEntry): int

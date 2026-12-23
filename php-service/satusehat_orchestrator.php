@@ -83,6 +83,7 @@ require_once BASE_DIR . '/lib/satusehat/AllergyDictionary.php';
 require_once BASE_DIR . '/lib/satusehat/ObservationTTVDictionary.php';
 require_once BASE_DIR . '/lib/satusehat/EpisodeOfCareType.php';
 require_once BASE_DIR . '/lib/satusehat/BatchCursor.php';
+require_once BASE_DIR . '/lib/satusehat/FailurePolicy.php';
 require_once BASE_DIR . '/lib/satusehat/OrchestratorStateStore.php';
 require_once BASE_DIR . '/lib/satusehat/BundleReferenceRegistry.php';
 require_once BASE_DIR . '/lib/satusehat/VisitBundleBuilder.php';
@@ -110,6 +111,9 @@ require_once BASE_DIR . '/lib/satusehat/modules/ClaimBpjsModule.php';
 
 try {
     $config = new SatuSehatConfig(BASE_DIR . '/.env');
+    if (!defined('SATUSEHAT_PLAYBOOK_ORG_ID') && $config->orgId !== '') {
+        define('SATUSEHAT_PLAYBOOK_ORG_ID', $config->orgId);
+    }
 } catch (\RuntimeException $e) {
     fwrite(STDERR, "[FATAL] Configuration error: {$e->getMessage()}\n");
     exit(1);

@@ -77,10 +77,29 @@ class OrchestratorStateStore
                 local_key     TEXT NOT NULL,
                 state         TEXT NOT NULL,
                 reason        TEXT,
+                error_class   TEXT NOT NULL DEFAULT 'dead_letter',
+                retry_count   INTEGER NOT NULL DEFAULT 0,
+                next_retry_at DATETIME NULL,
                 updated_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (resource_type, local_key)
             )"
         );
+
+        // Idempotent schema evolution for existing SQLite databases
+        $existingCols = [];
+        foreach ($this->sqlite->query('PRAGMA table_info(orchestrator_entry_failures)')->fetchAll(\PDO::FETCH_ASSOC) as $col) {
+            $existingCols[(string) ($col['name'] ?? '')] = true;
+        }
+        if (!isset($existingCols['error_class'])) {
+            $this->sqlite->exec("ALTER TABLE orchestrator_entry_failures ADD COLUMN error_class TEXT NOT NULL DEFAULT 'dead_letter'");
+        }
+        if (!isset($existingCols['retry_count'])) {
+            $this->sqlite->exec("ALTER TABLE orchestrator_entry_failures ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0");
+        }
+        if (!isset($existingCols['next_retry_at'])) {
+            $this->sqlite->exec("ALTER TABLE orchestrator_entry_failures ADD COLUMN next_retry_at DATETIME NULL");
+        }
+        $this->sqlite->exec("CREATE INDEX IF NOT EXISTS idx_oef_retry ON orchestrator_entry_failures (error_class, next_retry_at)");
 
         $this->sqlite->exec(
             "CREATE TABLE IF NOT EXISTS visit_sync_state (
@@ -155,15 +174,49 @@ class OrchestratorStateStore
 
     public function markEntryFailure(string $resourceType, string $localKey, string $state, string $reason = ''): void
     {
+        if (class_exists('FailurePolicy')) {
+            $prevStmt = $this->sqlite->prepare(
+                "SELECT retry_count FROM orchestrator_entry_failures WHERE resource_type = ? AND local_key = ? LIMIT 1"
+            );
+            $prevStmt->execute([$resourceType, $localKey]);
+            $prevRetries = (int) ($prevStmt->fetchColumn() ?: 0);
+            $next = FailurePolicy::computeNextRetry($state, $reason, $prevRetries);
+            $this->recordFailure(
+                $resourceType,
+                $localKey,
+                $state,
+                $reason,
+                $next['error_class'],
+                $next['next_retry_at'],
+                $next['retry_count']
+            );
+            return;
+        }
+
+        $this->recordFailure($resourceType, $localKey, $state, $reason, 'dead_letter', null, 0);
+    }
+
+    public function recordFailure(
+        string $resourceType,
+        string $localKey,
+        string $state,
+        string $reason,
+        string $errorClass,
+        ?string $nextRetryAt,
+        int $retryCount
+    ): void {
         $stmt = $this->sqlite->prepare(
-            "INSERT INTO orchestrator_entry_failures (resource_type, local_key, state, reason, updated_at)
-             VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            "INSERT INTO orchestrator_entry_failures (resource_type, local_key, state, reason, error_class, retry_count, next_retry_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
              ON CONFLICT(resource_type, local_key) DO UPDATE SET
-               state      = excluded.state,
-               reason     = excluded.reason,
-               updated_at = CURRENT_TIMESTAMP"
+               state         = excluded.state,
+               reason        = excluded.reason,
+               error_class   = excluded.error_class,
+               retry_count   = excluded.retry_count,
+               next_retry_at = excluded.next_retry_at,
+               updated_at    = CURRENT_TIMESTAMP"
         );
-        $stmt->execute([$resourceType, $localKey, $state, substr($reason, 0, 500)]);
+        $stmt->execute([$resourceType, $localKey, $state, substr($reason, 0, 500), $errorClass, $retryCount, $nextRetryAt]);
     }
 
     public function clearEntryFailure(string $resourceType, string $localKey): void
@@ -177,11 +230,28 @@ class OrchestratorStateStore
     public function isEntryBlocked(string $resourceType, string $localKey): bool
     {
         $stmt = $this->sqlite->prepare(
-            "SELECT state FROM orchestrator_entry_failures WHERE resource_type = ? AND local_key = ? LIMIT 1"
+            "SELECT state, error_class, next_retry_at FROM orchestrator_entry_failures WHERE resource_type = ? AND local_key = ? LIMIT 1"
         );
         $stmt->execute([$resourceType, $localKey]);
-        $state = $stmt->fetchColumn();
-        return is_string($state) && in_array($state, self::BLOCKED_STATES, true);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$row) {
+            return false;
+        }
+        $state = (string) ($row['state'] ?? '');
+        $errorClass = (string) ($row['error_class'] ?? 'dead_letter');
+        $nextRetryAt = $row['next_retry_at'] ?? null;
+
+        if ($errorClass === 'dead_letter') {
+            return in_array($state, self::BLOCKED_STATES, true) || $state === 'not_found_confirmed';
+        }
+        if (is_string($nextRetryAt) && $nextRetryAt !== '') {
+            $ts = strtotime($nextRetryAt . ' UTC');
+            if ($ts !== false && $ts > time()) {
+                return true;
+            }
+            return false;
+        }
+        return in_array($state, self::BLOCKED_STATES, true);
     }
 
     public function markVisitStatus(string $noRawat, string $status, ?string $detail = null): void
