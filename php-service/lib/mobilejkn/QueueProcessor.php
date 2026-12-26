@@ -500,10 +500,10 @@ class QueueProcessor
             $this->log->info("[BLOCK 3] ── Patient " . ($idx + 1) . "/{$total}: {$noRawat} ──");
 
             // Realign with BPJS date list if local nobooking is desynchronized or missing
-            $existingBpjs = $this->findMatchingBpjsBooking($p, $p['nomorreferensi'] ?? '');
+            $existingBpjs = $this->findMatchingBpjsBooking($p, $p['nomorreferensi'] ?? '', false, true);
             if ($existingBpjs && !empty($existingBpjs['kodebooking'])) {
                 $bpjsKb = (string) $existingBpjs['kodebooking'];
-                if ($bpjsKb !== $kodebooking) {
+                if ($bpjsKb !== $kodebooking && !$this->db->isBookingOwnedByActiveVisit($bpjsKb, $noRawat)) {
                     $this->log->info("[BLOCK 3] {$noRawat}: realigned local booking code from '{$kodebooking}' to BPJS booking '{$bpjsKb}'");
                     $this->db->saveToReferensiMobileJkn($p, $bpjsKb, $p['nomorreferensi'] ?? '');
                     $kodebooking = $bpjsKb;
@@ -629,7 +629,11 @@ class QueueProcessor
             $nomorRef = $isJkn ? $this->db->fetchNomorReferensi($noRawat) : '';
 
             // ── Step 1: Pre-lookup in BPJS date list (Always check for ANY missing on-site patient) ──
-            $existingBpjs = $this->findMatchingBpjsBooking($p, $nomorRef);
+            $existingBpjs = $this->findMatchingBpjsBooking($p, $nomorRef, false, true);
+            if ($existingBpjs && !empty($existingBpjs['kodebooking']) && $this->db->isBookingOwnedByActiveVisit((string) $existingBpjs['kodebooking'], $noRawat)) {
+                $this->log->debug("[BLOCK 4] {$noRawat}: matched BPJS booking {$existingBpjs['kodebooking']} belongs to another active visit — treating as new visit");
+                $existingBpjs = null;
+            }
             if ($existingBpjs && !empty($existingBpjs['kodebooking'])) {
                 $bpjsKodebooking = (string) $existingBpjs['kodebooking'];
                 $this->log->info("[BLOCK 4] {$noRawat}: recovered existing BPJS booking {$bpjsKodebooking} for norm {$p['no_rkm_medis']} (skipped /antrean/add)");
@@ -958,7 +962,11 @@ class QueueProcessor
             unset($this->bpjsDateCache[$p['tgl_registrasi']]);
         }
 
-        $existingBpjs = $this->findMatchingBpjsBooking($p, $nomorRef);
+        $existingBpjs = $this->findMatchingBpjsBooking($p, $nomorRef, false, true);
+        if ($existingBpjs && !empty($existingBpjs['kodebooking']) && $this->db->isBookingOwnedByActiveVisit((string) $existingBpjs['kodebooking'], $noRawat)) {
+            $this->log->debug("[{$label}] {$noRawat}: SEP recovery matched BPJS booking {$existingBpjs['kodebooking']} owned by another active visit — ignoring");
+            $existingBpjs = null;
+        }
         if ($existingBpjs && !empty($existingBpjs['kodebooking'])) {
             $bpjsKb = (string) $existingBpjs['kodebooking'];
             $origKb = $kodebooking;
@@ -1352,7 +1360,10 @@ class QueueProcessor
                             $nomorRef = $isJkn ? $this->db->fetchNomorReferensi($noRawat) : '';
 
                             // Pre-lookup in BPJS date list before sending /antrean/add
-                            $existingBpjs = $this->findMatchingBpjsBooking($patient, $nomorRef);
+                            $existingBpjs = $this->findMatchingBpjsBooking($patient, $nomorRef, false, true);
+                            if ($existingBpjs && !empty($existingBpjs['kodebooking']) && $this->db->isBookingOwnedByActiveVisit((string) $existingBpjs['kodebooking'], $noRawat)) {
+                                $existingBpjs = null;
+                            }
                             if ($existingBpjs && !empty($existingBpjs['kodebooking'])) {
                                 $bpjsKb = (string) $existingBpjs['kodebooking'];
                                 $this->log->info("[{$label}] {$noRawat}: recovered existing BPJS booking {$bpjsKb} for norm {$patient['no_rkm_medis']}");
@@ -2463,7 +2474,11 @@ class QueueProcessor
             $nomorRef = $this->db->fetchNomorReferensi($noRawat);
 
             // ── Step 1: Pre-lookup in BPJS date list (Always check for ANY unsent SEP patient) ──
-            $existingBpjs = $this->findMatchingBpjsBooking($p, $nomorRef);
+            $existingBpjs = $this->findMatchingBpjsBooking($p, $nomorRef, false, true);
+            if ($existingBpjs && !empty($existingBpjs['kodebooking']) && $this->db->isBookingOwnedByActiveVisit((string) $existingBpjs['kodebooking'], $noRawat)) {
+                $this->log->debug("[BLOCK 5] {$noRawat}: matched BPJS booking {$existingBpjs['kodebooking']} belongs to another active visit — treating as new visit");
+                $existingBpjs = null;
+            }
             if ($existingBpjs && !empty($existingBpjs['kodebooking'])) {
                 $bpjsKodebooking = (string) $existingBpjs['kodebooking'];
                 $this->log->info("[BLOCK 5] {$noRawat}: recovered existing BPJS booking {$bpjsKodebooking} for norm {$p['no_rkm_medis']} (skipped /antrean/add)");

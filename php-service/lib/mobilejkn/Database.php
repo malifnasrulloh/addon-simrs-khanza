@@ -284,11 +284,15 @@ SELECT
     r.nobooking, r.no_rawat, r.norm as no_rkm_medis, r.status, r.validasi, r.tanggalperiksa, r.nomorreferensi,
     rp.no_reg, rp.tgl_registrasi, rp.jam_reg, rp.kd_dokter, rp.kd_poli, rp.stts, rp.kd_pj,
     COALESCE(d.nm_dokter, '') as nm_dokter,
-    COALESCE(pol.nm_poli, '') as nm_poli
+    COALESCE(pol.nm_poli, '') as nm_poli,
+    COALESCE(NULLIF(mp.kd_poli_bpjs, ''), r.kodepoli, '') as kd_poli_bpjs,
+    COALESCE(NULLIF(md.kd_dokter_bpjs, ''), r.kodedokter, '') as kd_dokter_bpjs
 FROM referensi_mobilejkn_bpjs r
 INNER JOIN reg_periksa rp ON rp.no_rawat = r.no_rawat AND rp.no_rkm_medis = r.norm
 LEFT JOIN dokter d ON rp.kd_dokter = d.kd_dokter
 LEFT JOIN poliklinik pol ON rp.kd_poli = pol.kd_poli
+LEFT JOIN maping_poli_bpjs mp ON mp.kd_poli_rs = rp.kd_poli
+LEFT JOIN maping_dokter_dpjpvclaim md ON md.kd_dokter = rp.kd_dokter
 WHERE r.statuskirim = 'Sudah'
   AND r.status NOT IN ('Batal', 'Gagal')
   AND rp.stts != 'Batal'
@@ -1325,8 +1329,10 @@ WHERE rp.tgl_registrasi BETWEEN :df AND :dt
         AND c.no_rawat NOT IN (
             SELECT no_rawat FROM referensi_mobilejkn_bpjs_taskid
         )
-        AND c.no_rawat NOT IN (
-            SELECT no_rawat FROM referensi_mobilejkn_bpjs WHERE status = 'Gagal'
+        AND NOT EXISTS (
+            SELECT 1 FROM referensi_mobilejkn_bpjs r
+            WHERE r.no_rawat = c.no_rawat
+              AND (r.status = 'Gagal' OR (r.statuskirim = 'Sudah' AND r.status != 'Batal'))
         )
   )
 ORDER BY CONCAT(rp.tgl_registrasi, ' ', rp.jam_reg)
