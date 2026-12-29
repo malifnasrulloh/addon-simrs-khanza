@@ -993,6 +993,10 @@ class SatuSehatPayloadBuilder
     public static function observationTTV(array $p, string $idPasien, string $idDokter, array $def, string $idObservation = ''): array
     {
         $waktuObservasi = self::sanitizeDateTime($p['tgl_observasi'] ?? null, $p['jam_observasi'] ?? null, $p);
+        if ($waktuObservasi === '') {
+            // Skip instead of sending an empty effectiveDateTime (SATUSEHAT Rules 10295/10296)
+            return [];
+        }
 
         $categoryCode = $def['category_code'] ?? 'vital-signs';
         $categoryDisplay = $def['category_display'] ?? 'Vital Signs';

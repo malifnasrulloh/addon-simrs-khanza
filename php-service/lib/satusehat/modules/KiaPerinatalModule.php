@@ -37,6 +37,25 @@ final class KiaPerinatalModule implements PlaybookModuleInterface
         return 'kia_perinatal';
     }
 
+    /**
+     * Validate obstetric dates (HPHT/TP) against JDBC zero-date artifacts (e.g. 0002-11-30)
+     * and 2-digit year typos (e.g. 0025-02-17, 1924-03-19) rejected by SATUSEHAT Rule 10429.
+     */
+    public static function isValidObstetricDate(string $dVal, int $visitYear): bool
+    {
+        $dVal = trim($dVal);
+        if ($dVal === '' || $dVal === '0000-00-00' || !preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $dVal, $m)) {
+            return false;
+        }
+        $y = (int) $m[1];
+        $mo = (int) $m[2];
+        $day = (int) $m[3];
+        if (!checkdate($mo, $day, $y)) {
+            return false;
+        }
+        return $y >= ($visitYear - 2) && $y <= ($visitYear + 2);
+    }
+
     public function collect(
         array $visit,
         string $idPasien,
@@ -212,9 +231,13 @@ final class KiaPerinatalModule implements PlaybookModuleInterface
             }
 
             // HPHT (LOINC 8665-2) & HPL (LOINC 11778-8)
+            $visitYear = (int) substr((string) ($visit['tgl_registrasi'] ?? date('Y-m-d')), 0, 4);
+            if ($visitYear < 2015) {
+                $visitYear = (int) gmdate('Y');
+            }
             foreach ([$cfg['hpht'] => ['8665-2', 'Last menstrual period start date'], $cfg['tp'] => ['11778-8', 'Delivery date Estimated']] as $col => [$code, $disp]) {
                 $dVal = trim((string) ($row[$col] ?? ''));
-                if ($dVal !== '' && $dVal !== '0000-00-00' && preg_match('/^\d{4}-\d{2}-\d{2}/', $dVal)) {
+                if (self::isValidObstetricDate($dVal, $visitYear)) {
                     $obs = PlaybookHelper::buildObservation(
                         $idPasien,
                         $patientName,

@@ -264,6 +264,20 @@ while (!$shouldStop) {
 
                 $built = $bundleBuilder->buildForVisit($visitRow, $adapter);
 
+                // Ensure Encounter dischargeDisposition is pushed BEFORE posting an SMPK Death Certificate (Rule 10021)
+                $encounterFlushedEarly = false;
+                if (VisitResourceAdapter::requiresEncounterDischargeFlush($built)) {
+                    foreach ($built['update_items'] ?? [] as $uItem) {
+                        if (($uItem['resource_type'] ?? '') === 'Encounter') {
+                            $p2Batch->enqueueIfChanged($uItem);
+                        }
+                    }
+                    $earlyFlush = $p2Batch->flush($isDryRun);
+                    $p2UpdatedTotal += $earlyFlush['updated'];
+                    $p2FailedTotal  += $earlyFlush['failed'];
+                    $encounterFlushedEarly = true;
+                }
+
                 // Jalur A: Create transaction Bundle
                 if (!empty($built['bundle']['entry'])) {
                     $txRes = $txExecutor->execute($noRawat, $built, $isDryRun);
@@ -276,6 +290,9 @@ while (!$shouldStop) {
 
                 // Jalur B: Phase 2 delta-hash + batch queue
                 foreach ($built['update_items'] ?? [] as $uItem) {
+                    if ($encounterFlushedEarly && ($uItem['resource_type'] ?? '') === 'Encounter') {
+                        continue;
+                    }
                     $p2Batch->enqueueIfChanged($uItem);
                 }
 

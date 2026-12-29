@@ -214,7 +214,7 @@ final class VisitResourceAdapter
                 LEFT JOIN kamar k_last ON k_last.kd_kamar = ki_last.kd_kamar
                 LEFT JOIN bangsal b_last ON b_last.kd_bangsal = k_last.kd_bangsal
                 LEFT JOIN pasien_mati pm ON pm.no_rkm_medis = rp.no_rkm_medis
-                    AND pm.tanggal >= rp.tgl_registrasi
+                    AND pm.tanggal >= DATE_SUB(rp.tgl_registrasi, INTERVAL 1 DAY)
                     AND pm.tanggal <= DATE_ADD(rp.tgl_registrasi, INTERVAL 60 DAY)
                 LEFT JOIN data_triase_igd ti ON ti.no_rawat = rp.no_rawat
                 WHERE rp.no_rawat = ?
@@ -223,16 +223,28 @@ final class VisitResourceAdapter
             ");
             $stmt->execute([$noRawat, $noRawat, $noRawat]);
             $ext = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
-            if (!empty($ext['tgl_keluar_nota'])) {
-                $row['tgl_keluar'] = $ext['tgl_keluar_nota'];
-                $row['jam_keluar'] = $ext['jam_keluar_nota'] ?: ($row['jam_keluar'] ?? '00:00:00');
+            $resolvedDis = self::resolveDischargeDateTime([
+                'status_lanjut'   => $row['status_lanjut'] ?? 'Ralan',
+                'tgl_registrasi'  => $row['tgl_registrasi'] ?? '',
+                'jam_reg'         => $row['jam_reg'] ?? '00:00:00',
+                'tgl_keluar_nota' => $ext['tgl_keluar_nota'] ?? null,
+                'jam_keluar_nota' => $ext['jam_keluar_nota'] ?? null,
+                'ki_tgl_keluar'   => $ext['ki_tgl_keluar'] ?? null,
+                'ki_jam_keluar'   => $ext['ki_jam_keluar'] ?? null,
+            ]);
+            if (!empty($resolvedDis['skipped_nota'])) {
+                $this->log->info("[SKIP] {$noRawat}: Ignored implausible nota discharge date {$ext['tgl_keluar_nota']} {$ext['jam_keluar_nota']}");
+            }
+            if ($resolvedDis['tgl_keluar'] !== '') {
+                $row['tgl_keluar'] = $resolvedDis['tgl_keluar'];
+                $row['jam_keluar'] = $resolvedDis['jam_keluar'];
                 $row['waktu_pulang'] = trim($row['tgl_keluar'] . ' ' . $row['jam_keluar']);
-            } elseif (!empty($ext['ki_tgl_keluar']) && $ext['ki_tgl_keluar'] !== '0000-00-00') {
-                $row['tgl_keluar'] = $ext['ki_tgl_keluar'];
-                $row['jam_keluar'] = $ext['ki_jam_keluar'] ?: '00:00:00';
-                $row['waktu_pulang'] = trim($row['tgl_keluar'] . ' ' . $row['jam_keluar']);
-            } elseif (!empty($row['tgl_keluar'])) {
+            } elseif (!empty($row['tgl_keluar']) && $row['tgl_keluar'] !== '0000-00-00') {
                 $row['waktu_pulang'] = trim($row['tgl_keluar'] . ' ' . ($row['jam_keluar'] ?? '00:00:00'));
+            } else {
+                $row['tgl_keluar'] = '';
+                $row['jam_keluar'] = '';
+                $row['waktu_pulang'] = '';
             }
             $isRanap = strtolower((string) ($row['status_lanjut'] ?? '')) === 'ranap';
             $row['waktu_perawatan'] = $isRanap
@@ -243,18 +255,153 @@ final class VisitResourceAdapter
             $row['stts_pulang'] = $ext['ki_stts_pulang'] ?? '';
             $row['igd_alasan_kedatangan'] = $ext['igd_alasan_kedatangan'] ?? '';
             $row['igd_kode_kasus'] = $ext['igd_kode_kasus'] ?? '';
-            $row['mati_tanggal'] = $ext['mati_tanggal'] ?? null;
-            $row['mati_jam'] = $ext['mati_jam'] ?? null;
-            $row['mati_tempat'] = $ext['mati_tempat'] ?? '';
-            $tempMati = strtolower((string) ($row['mati_tempat'] ?? ''));
-            $sttsReg = strtolower((string) ($row['stts'] ?? ''));
-            $sttsPulang = strtolower((string) ($row['stts_pulang'] ?? ''));
-            $row['is_dead'] = !empty($row['mati_tanggal']) || $sttsReg === 'meninggal' || $sttsPulang === 'meninggal';
-            $row['is_doa'] = str_contains($tempMati, 'doa');
+            $deathCtx = [
+                'status_lanjut'  => $row['status_lanjut'] ?? 'Ralan',
+                'tgl_registrasi' => $row['tgl_registrasi'] ?? '',
+                'ki_tgl_keluar'  => $ext['ki_tgl_keluar'] ?? null,
+                'stts_pulang'    => $row['stts_pulang'],
+                'stts'           => $row['stts'] ?? '',
+                'mati_tanggal'   => $ext['mati_tanggal'] ?? null,
+            ];
+            $row['is_dead'] = self::isVisitDeathEvent($deathCtx);
+            if ($row['is_dead']) {
+                $row['mati_tanggal'] = $ext['mati_tanggal'] ?? null;
+                $row['mati_jam'] = $ext['mati_jam'] ?? null;
+                $row['mati_tempat'] = $ext['mati_tempat'] ?? '';
+                $tempMati = strtolower((string) $row['mati_tempat']);
+                $row['is_doa'] = str_contains($tempMati, 'doa');
+            } else {
+                $row['mati_tanggal'] = null;
+                $row['mati_jam'] = null;
+                $row['mati_tempat'] = '';
+                $row['is_doa'] = false;
+            }
         } catch (\Throwable $e) {
             // Best-effort enrichment
         }
         return $row;
+    }
+
+    /**
+     * Decide whether a visit is genuinely the patient's death encounter (not an earlier
+     * healthy/unrelated visit within 60 days of pasien_mati.tanggal).
+     */
+    public static function isVisitDeathEvent(array $row): bool
+    {
+        $sttsReg = strtolower(trim((string) ($row['stts'] ?? '')));
+        $sttsPulang = strtolower(trim((string) ($row['stts_pulang'] ?? '')));
+        if ($sttsReg === 'meninggal' || $sttsPulang === 'meninggal') {
+            return true;
+        }
+
+        $matiTgl = trim((string) ($row['mati_tanggal'] ?? ''));
+        if ($matiTgl === '' || $matiTgl === '0000-00-00') {
+            return false;
+        }
+        $regTgl = trim((string) ($row['tgl_registrasi'] ?? ''));
+        $matiTs = strtotime($matiTgl);
+        $regTs = $regTgl !== '' ? strtotime($regTgl) : false;
+        if ($matiTs === false || $regTs === false) {
+            return false;
+        }
+
+        $isRanap = strtolower(trim((string) ($row['status_lanjut'] ?? ''))) === 'ranap';
+        if ($isRanap) {
+            $kiKeluar = trim((string) ($row['ki_tgl_keluar'] ?? ''));
+            if ($kiKeluar !== '' && $kiKeluar !== '0000-00-00') {
+                $kiTs = strtotime($kiKeluar);
+                if ($kiTs === false) {
+                    return false;
+                }
+                return $matiTs >= ($regTs - 86400) && $matiTs <= ($kiTs + 86400);
+            }
+            return $matiTs >= ($regTs - 86400);
+        }
+
+        return abs($matiTs - $regTs) <= 86400;
+    }
+
+    /**
+     * Resolve discharge timestamp safely:
+     *  - Ranap prefers kamar_inap.tgl_keluar (clinical discharge) over cashier nota_inap.
+     *  - Cashier nota_jalan/nota_inap dates in the future (> now + 1h), before registration
+     *    (-1d), or >30 days after kamar_inap discharge (or registration for Ralan) are ignored.
+     *
+     * @return array{tgl_keluar:string, jam_keluar:string, skipped_nota:bool}
+     */
+    public static function resolveDischargeDateTime(array $row, ?int $nowTs = null): array
+    {
+        $now = $nowTs ?? time();
+        $isRanap = strtolower(trim((string) ($row['status_lanjut'] ?? ''))) === 'ranap';
+        $regTgl = trim((string) ($row['tgl_registrasi'] ?? ''));
+        $regTs = ($regTgl !== '' && $regTgl !== '0000-00-00') ? strtotime($regTgl) : false;
+
+        $kiTgl = trim((string) ($row['ki_tgl_keluar'] ?? ''));
+        $kiJam = trim((string) ($row['ki_jam_keluar'] ?? '')) ?: '00:00:00';
+        $kiValid = $kiTgl !== '' && $kiTgl !== '0000-00-00' && strtotime($kiTgl) !== false;
+
+        $notaTgl = trim((string) ($row['tgl_keluar_nota'] ?? ''));
+        $notaJam = trim((string) ($row['jam_keluar_nota'] ?? '')) ?: '00:00:00';
+        $notaValid = $notaTgl !== '' && $notaTgl !== '0000-00-00';
+        $notaTs = $notaValid ? strtotime($notaTgl . ' ' . $notaJam) : false;
+        $notaRejected = false;
+
+        if ($notaValid) {
+            if ($notaTs === false || $notaTs > ($now + 3600)) {
+                $notaRejected = true;
+            } elseif ($regTs !== false && $notaTs < ($regTs - 86400)) {
+                $notaRejected = true;
+            } elseif ($kiValid && abs($notaTs - strtotime($kiTgl)) > (30 * 86400)) {
+                $notaRejected = true;
+            } elseif (!$isRanap && $regTs !== false && ($notaTs - $regTs) > (30 * 86400)) {
+                $notaRejected = true;
+            }
+        }
+
+        if ($isRanap && $kiValid) {
+            return ['tgl_keluar' => $kiTgl, 'jam_keluar' => $kiJam, 'skipped_nota' => $notaRejected];
+        }
+        if ($notaValid && !$notaRejected) {
+            return ['tgl_keluar' => $notaTgl, 'jam_keluar' => $notaJam, 'skipped_nota' => false];
+        }
+        if ($kiValid) {
+            return ['tgl_keluar' => $kiTgl, 'jam_keluar' => $kiJam, 'skipped_nota' => $notaRejected];
+        }
+
+        return ['tgl_keluar' => '', 'jam_keluar' => '', 'skipped_nota' => $notaRejected];
+    }
+
+    /**
+     * Detect whether a visit bundle creates an SMPK Death Certificate Composition (LOINC 64297-5)
+     * while an Encounter update with hospitalization.dischargeDisposition is pending in Phase 2.
+     */
+    public static function requiresEncounterDischargeFlush(array $built): bool
+    {
+        $hasDeathCert = false;
+        foreach ($built['bundle']['entry'] ?? [] as $entry) {
+            $res = $entry['resource'] ?? [];
+            if (($res['resourceType'] ?? '') !== 'Composition') {
+                continue;
+            }
+            foreach ($res['type']['coding'] ?? [] as $coding) {
+                if (($coding['code'] ?? '') === '64297-5') {
+                    $hasDeathCert = true;
+                    break 2;
+                }
+            }
+        }
+        if (!$hasDeathCert) {
+            return false;
+        }
+        foreach ($built['update_items'] ?? [] as $uItem) {
+            if (
+                ($uItem['resource_type'] ?? '') === 'Encounter'
+                && !empty($uItem['payload']['hospitalization']['dischargeDisposition'])
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function collectEncounter(array $row, string $idPasien, string $idDokter, callable $routeItem): void
@@ -287,7 +434,7 @@ final class VisitResourceAdapter
                     'text' => 'Dead on arrival at hospital',
                 ]];
             }
-            if ($status === 'finished') {
+            if ($status === 'finished' || (!empty($row['is_dead']) && $hasDischarge)) {
                 $disp = $this->resolveDischargeDisposition($row);
                 if ($disp !== null) {
                     $payload['hospitalization']['dischargeDisposition'] = $disp;
@@ -593,6 +740,7 @@ final class VisitResourceAdapter
                         $ttvRow['value'] = $val;
                         $payload = SatuSehatPayloadBuilder::observationTTV($ttvRow, $idPasien, $examinerIhs, $def, $existingId);
                         if (empty($payload) || empty($payload['resourceType'])) {
+                            $this->log->info("[SKIP] ObservationTTV {$noRawat} {$ttvKey}: invalid/typo datetime {$row['tgl_perawatan']} {$row['jam_rawat']}");
                             continue;
                         }
                         $localKey = "{$noRawat}|{$row['tgl_perawatan']}|{$row['jam_rawat']}|{$statusRawat}|{$ttvKey}";
