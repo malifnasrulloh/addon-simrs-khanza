@@ -200,6 +200,7 @@ if ($isDaemon) {
         $iterations++;
 
         try {
+            $db->ensureConnected();
             $stats = $processor->runLiveToday();
             $elapsed = round(microtime(true) - $startTime, 2);
             $log->debug("[DAEMON-TICK] Cycle #{$iterations} finished in {$elapsed}s. Success: {$stats['success']}, Failed: {$stats['fail']}, Skipped: {$stats['skip']}");

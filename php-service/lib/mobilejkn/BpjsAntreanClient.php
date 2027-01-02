@@ -504,7 +504,11 @@ class BpjsAntreanClient
                 $data = isset($responseField['list']) && is_array($responseField['list']) ? $responseField['list'] : $responseField;
             }
         } else {
-            $this->log->warning("[BPJS] {$label}: {$code} — {$message}");
+            if ($label === '/antrean/getlisttask' && $code === '204') {
+                $this->log->debug("[BPJS] {$label}: {$code} — {$message}");
+            } else {
+                $this->log->warning("[BPJS] {$label}: {$code} — {$message}");
+            }
         }
 
         return [

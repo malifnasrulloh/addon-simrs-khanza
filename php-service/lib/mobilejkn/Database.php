@@ -27,16 +27,45 @@ class MobileJknDatabase
         $this->config = $config;
         $this->log    = $log;
         $this->dryRun = $dryRun;
+        $this->connect();
+    }
+
+    private function connect(): void
+    {
         $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-            $config->dbHost, $config->dbPort, $config->dbName);
-        $this->log->info("[DB] Connecting to {$config->dbHost}:{$config->dbPort}/{$config->dbName}...");
-        $this->pdo = new PDO($dsn, $config->dbUser, $config->dbPass, [
+            $this->config->dbHost, $this->config->dbPort, $this->config->dbName);
+        $this->log->info("[DB] Connecting to {$this->config->dbHost}:{$this->config->dbPort}/{$this->config->dbName}...");
+        $this->pdo = new PDO($dsn, $this->config->dbUser, $this->config->dbPass, [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
             PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci",
         ]);
         $this->log->info("[DB] Connection established.");
+    }
+
+    /**
+     * Ensure the PDO connection is alive in long-running daemon mode; reconnect on 2006/2013 drops.
+     */
+    public function ensureConnected(): void
+    {
+        try {
+            if (!isset($this->pdo)) {
+                $this->connect();
+                return;
+            }
+            $this->pdo->query('SELECT 1');
+        } catch (\PDOException $e) {
+            $msg = strtolower($e->getMessage());
+            $driverCode = (int) ($e->errorInfo[1] ?? 0);
+            if ($driverCode === 2006 || $driverCode === 2013 || str_contains($msg, 'gone away') || str_contains($msg, 'lost connection')) {
+                $this->log->warning("[DB] Connection lost ({$driverCode}: {$e->getMessage()}) — reconnecting...");
+                unset($this->pdo);
+                $this->connect();
+                return;
+            }
+            throw $e;
+        }
     }
 
     public function close(): void { unset($this->pdo); }
